@@ -20,6 +20,8 @@
 // convention, don't self-reference the commit that introduces the entry,
 // since amending would immediately invalidate the reference.
 
+import { reportLinksFor, type ReportLinkItem } from "@/lib/reports/registry";
+
 export type ChangelogChangeType = "added" | "changed" | "fixed" | "security";
 
 export interface ChangelogEntry {
@@ -38,9 +40,67 @@ export interface ChangelogEntry {
     rootCause?: string;
     changes: { type: ChangelogChangeType; text: string; files?: string[] }[];
   };
+  // Long-form documents that belong to the entry (an audit's reports),
+  // listed under it in both views and opened as dashboard pages. Built
+  // with reportLinksFor() from lib/reports/registry.ts: links only, no report text.
+  reports?: ReportLinkItem[];
 }
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: "v1.21.0",
+    date: "2026-12-18",
+    title: "SEO audit: six reports you can read here",
+    simple: {
+      summary: [
+        "On 18 December 2026 the website was checked from top to bottom for how well it shows up in Google, how it looks when shared on Facebook, and how fast it loads on phones. The six reports from that check can now be read here: they're listed under Reports below.",
+        "In short: Google can find and read the site, and nothing is blocking it. But most of the 302 posts are hard for Google to reach, every post looks like the homepage when it's shared on Facebook, the pictures make pages slow on phones, and page titles and descriptions don't suit Bengali readers.",
+        "Nothing on the website has been changed yet. The reports explain what to fix and in what order; the first fixes are small.",
+      ],
+      tutorial: [
+        "Under Reports below, open the Executive summary first. It gives the overall picture and the five most important points.",
+        "Inside a report, the buttons at the top switch between the six reports, and the links inside the text take you straight to the finding or report they name.",
+        "Back to Changelogs, at the top of each report, brings you back here.",
+      ],
+    },
+    advanced: {
+      changes: [
+        {
+          type: "added",
+          text: "The SEO audit of 2026-12-18 (read-only: technical, on-page, content, performance and accessibility; 39 findings: 0 critical, 6 high, 19 medium, 14 low; remediation roadmap R-01 to R-24) is published in the dashboard. Nothing on the site was changed by the audit or by this release.",
+          files: ["lib/reports/documents/seo-audit-2026-12-18.ts (new)"],
+        },
+        {
+          type: "added",
+          text: "Report viewer at /admin/changelogs/reports/<set>/<report> (the set's own URL opens its first document; unknown set or document is a 404). Server-rendered with react-markdown and remark-gfm, inside the (protected) layout like every admin page. Headings get GitHub's ids and the reports' <a id> finding markers become empty anchors, so links between reports land on the right finding; any other raw HTML shows as text, as before. Links to the audit's evidence files, which are not published, show as plain text; external links open in a new tab.",
+          files: [
+            "app/admin/(protected)/changelogs/reports/[set]/[report]/page.tsx (new)",
+            "app/admin/(protected)/changelogs/reports/[set]/page.tsx (new)",
+            "components/admin/ReportMarkdown.tsx (new)",
+            "lib/reports/registry.ts (new)",
+            "lib/reports/markdown.ts (new)",
+            "lib/reports/content.ts (new)",
+          ],
+        },
+        {
+          type: "added",
+          text: "Changelog entries can carry reports (optional `reports`, links built by reportLinksFor); the Changelogs tab lists them under the entry in both Simple and Advanced views. The report text is imported only by the report page, never by the Changelogs page or a client bundle.",
+          files: ["lib/changelog-data.ts", "components/admin/ChangelogBrowser.tsx"],
+        },
+        {
+          type: "changed",
+          text: "New dependency remark-gfm ^4.0.1 (GitHub-flavoured Markdown, for the reports' tables), used only by the report viewer. The public post, phase and feature Markdown is rendered exactly as before.",
+          files: ["package.json", "package-lock.json"],
+        },
+        {
+          type: "security",
+          text: "No change to authentication, the proxy.ts admin gate, RLS, CSP, rate limits or any public page. The reports are static text in the repository, like this changelog, so they can also be read on GitHub; they hold no secrets, credentials or personal data, and the audit's evidence files are not included. Tests: npm test 128 (7 new: registry, heading ids, link resolution, and every document rendered with its links checked against real ids). Local production build against a fake Supabase, headless Chromium, 27/27: anonymous requests redirect to /admin/login; the Reports card in both views and only on this entry; cross-report and in-page links land on the finding; unknown or prototype-named reports show the 404 page; no sideways overflow at phone width; no console errors or CSP violations beyond the fake server's own ws:// realtime socket.",
+          files: ["tests/unit/reports.test.ts (new)"],
+        },
+      ],
+    },
+    reports: reportLinksFor("seo-audit-2026-12-18"),
+  },
   {
     version: "v1.20.0",
     date: "2026-10-22",

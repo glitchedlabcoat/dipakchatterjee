@@ -12,7 +12,8 @@
 "use client";
 
 import { useCallback, useMemo, useState, useTransition } from "react";
-import { Calendar, ChevronDown, PlusCircle, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
+import Link from "next/link";
+import { Calendar, ChevronDown, FileText, PlusCircle, RefreshCw, ShieldCheck, Wrench } from "lucide-react";
 import type { ChangelogChangeType, ChangelogEntry } from "@/lib/changelog-data";
 
 type Mode = "simple" | "advanced";
@@ -249,6 +250,32 @@ export default function ChangelogBrowser({ entries }: { entries: ChangelogEntry[
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* Shown in both views: an audit's reports are links to their own
+            dashboard pages, so their text never travels with this list. */}
+        {selectedEntry.reports && selectedEntry.reports.length > 0 && (
+          <div className="mt-6 bg-white border border-line rounded-2xl p-6 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-400 mb-3">Reports</p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {selectedEntry.reports.map((report) => (
+                <li key={report.href}>
+                  <Link
+                    href={report.href}
+                    className="group flex h-full items-start gap-3 rounded-lg border border-line/70 p-4 hover:border-line hover:bg-paper-100/50 transition-colors"
+                  >
+                    <FileText className="w-4 h-4 mt-0.5 shrink-0 text-navy-900" />
+                    <span>
+                      <span className="block text-sm font-semibold text-navy-900 group-hover:underline">
+                        {report.title}
+                      </span>
+                      <span className="block mt-1 text-sm text-ink-600 leading-relaxed">{report.description}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>

@@ -5,6 +5,34 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.21.0] - 2026-12-18
+
+The SEO audit of 2026-12-18 published in the dashboard: its six reports open from the new entry on the Changelogs tab. Nothing on the public site changes.
+
+### Added
+
+- **The SEO audit's six reports** (executive summary, technical SEO, on-page SEO, content audit, performance and accessibility, remediation roadmap). The audit was read-only: 39 findings (0 critical, 6 high, 19 medium, 14 low) and a roadmap R-01 to R-24, none of it implemented yet. The text is the audit's, except the executive summary's note on where the reports are kept. The audit's evidence files (lab output, post inventory, screenshots) are not published.
+- **Report viewer** at `/admin/changelogs/reports/<set>/<report>`, server-rendered with `react-markdown` and `remark-gfm` inside the `(protected)` layout, like every admin page. A set's own URL opens its first document; an unknown set or document shows the 404 page. Headings get GitHub's ids and the reports' `<a id>` finding markers become empty anchors, so links between reports (`TECHNICAL-SEO.md#ts-03`) land on the right finding. Any other raw HTML is shown as text, as before. Links to the unpublished evidence files show as plain text, and external links open in a new tab.
+- **Reports on changelog entries:** an optional `reports` field (links built by `reportLinksFor`), listed under the entry in both the Simple and Advanced views. The report text is imported only by the report page, never by the Changelogs page or a client bundle.
+
+### Changed
+
+- New dependency `remark-gfm` ^4.0.1 (GitHub-flavoured Markdown, for the reports' tables), used only by the report viewer. Public post, phase and feature Markdown renders exactly as before. The lockfile adds `remark-gfm` and its `mdast-util-gfm*` / `micromark-extension-gfm*` packages, and moves `unist-util-visit-parents` 6.0.2 → 6.1.0, which they require.
+
+### Security
+
+- No change to authentication, the `proxy.ts` admin gate, RLS, CSP, rate limits or any public page. The reports are static text in the repository, like this changelog, so they can also be read on GitHub. They hold no secrets, credentials or personal data.
+- Tests: `npm test` 128 (7 new). A local production build against a fake Supabase in headless Chromium passed 27/27 checks. Anonymous requests redirect to `/admin/login`. The Reports card appears in both views and only on this entry. Cross-report and in-page links land on the finding, and unknown or prototype-named reports show the 404 page. There is no sideways overflow at phone width, and no console errors or CSP violations beyond the fake server's own `ws://` realtime socket.
+- `npm audit --omit=dev` reports 2 moderate advisories that predate this change: `next` 16.4.2 (the advisories cover 16.0.0–16.4.4) and `semver`. They are left for a separate upgrade.
+
+### Files Changed
+
+- `lib/reports/registry.ts` (new), `lib/reports/markdown.ts` (new), `lib/reports/content.ts` (new), `lib/reports/documents/seo-audit-2026-12-18.ts` (new)
+- `app/admin/(protected)/changelogs/reports/[set]/page.tsx` (new), `app/admin/(protected)/changelogs/reports/[set]/[report]/page.tsx` (new)
+- `components/admin/ReportMarkdown.tsx` (new), `components/admin/ChangelogBrowser.tsx`, `lib/changelog-data.ts`
+- `tests/unit/reports.test.ts` (new)
+- `package.json`, `package-lock.json`, `CHANGELOG.md`, `CHANGELOG.txt`
+
 ## [v1.20.1] - 2026-11-09
 
 Dependency security patches. No change to the site's own code or behaviour.
