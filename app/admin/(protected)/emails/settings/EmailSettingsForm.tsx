@@ -184,7 +184,7 @@ export default function EmailSettingsForm({
               <p className={helpClass}>
                 {verifiedDomain
                   ? `Must end in @${verifiedDomain}. Leave blank to use ${defaultSender ?? "the server default"}.`
-                  : "Set RESEND_FROM_EMAIL on the server first."}
+                  : "Set BREVO_FROM_EMAIL on the server first."}
               </p>
             </div>
           </div>

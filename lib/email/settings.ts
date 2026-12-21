@@ -172,7 +172,7 @@ export function validateSettingsInput(input: unknown): SettingsValidation {
 
   if (value.senderAddress) {
     const domain = getVerifiedDomain();
-    if (!domain) return { ok: false, error: "Set RESEND_FROM_EMAIL on the server before choosing a sender address." };
+    if (!domain) return { ok: false, error: "Set BREVO_FROM_EMAIL on the server before choosing a sender address." };
     if (!isOnDomain(value.senderAddress, domain)) {
       return { ok: false, error: `The sender address must be on the verified domain (@${domain}).` };
     }

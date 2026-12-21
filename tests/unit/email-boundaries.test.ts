@@ -346,7 +346,8 @@ test("settings save validates, records the schedule change time, and returns no 
 test("test email goes only to the signed-in administrator's own address", async () => {
   fresh();
   const r = await actions.sendTestEmail();
-  assert.deepEqual(r, { ok: true, to: "owner@example.org" });
+  // This runtime mock names no provider, so the result says "the email provider".
+  assert.deepEqual(r, { ok: true, to: "owner@example.org", provider: "the email provider" });
   assert.deepEqual(sender.calls[0].email.to, ["owner@example.org"]);
 });
 

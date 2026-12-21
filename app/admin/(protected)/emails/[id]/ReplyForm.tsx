@@ -30,7 +30,7 @@ export default function ReplyForm({ inboundId, to }: { inboundId: string; to: st
       }
       setDone(
         result.status === "sent"
-          ? { tone: "ok", text: `Reply accepted by Resend for ${result.to}.` }
+          ? { tone: "ok", text: `Reply accepted for delivery to ${result.to}.` }
           : { tone: "warn", text: result.note ?? "Your reply is in the Outbox and will be sent shortly." }
       );
       setBody("");

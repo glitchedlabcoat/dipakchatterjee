@@ -24,6 +24,7 @@ export default function MessageView({
   bodyStatus,
   bodyError,
   truncated,
+  fullCopyNote,
 }: {
   id: string;
   isRead: boolean;
@@ -33,6 +34,8 @@ export default function MessageView({
   bodyStatus: string;
   bodyError: string | null;
   truncated: boolean;
+  /** Where the full text of a shortened message can still be found, if anywhere. */
+  fullCopyNote: string;
 }) {
   const router = useRouter();
   const [view, setView] = useState<"text" | "html">("text");
@@ -105,7 +108,7 @@ export default function MessageView({
 
       {bodyStatus === "pending" && !text && !htmlDocument ? (
         <p className="text-sm text-ink-400 border border-dashed border-line rounded-lg p-6">
-          The message body is still being downloaded from Resend. Refresh in a minute.
+          The message body is still being downloaded from the email provider. Refresh in a minute.
         </p>
       ) : bodyStatus === "failed" && !text && !htmlDocument ? (
         <p className="text-sm text-rust border border-dashed border-rust/40 rounded-lg p-6">
@@ -134,7 +137,7 @@ export default function MessageView({
       )}
 
       {truncated && (
-        <p className="text-xs text-ink-400 mt-2">This message was very long and has been shortened. The full copy is in Resend.</p>
+        <p className="text-xs text-ink-400 mt-2">This message was very long and has been shortened. {fullCopyNote}</p>
       )}
     </div>
   );

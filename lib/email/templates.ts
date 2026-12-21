@@ -351,8 +351,15 @@ export function renderPlainMessage(opts: { brandName: string; subject: string; b
   };
 }
 
-export function renderTestEmail(opts: { brandName: string; sentAt: Date; timeZone: string }): RenderedEmail {
+export function renderTestEmail(opts: {
+  brandName: string;
+  sentAt: Date;
+  timeZone: string;
+  /** The provider sending it ("Brevo", "Resend"), named so the test proves which one works. */
+  providerName?: string | null;
+}): RenderedEmail {
   const when = formatInZone(opts.sentAt.getTime(), opts.timeZone);
+  const via = opts.providerName ? `sending through ${opts.providerName} works` : "sending works";
   const subject = "Test email from the website dashboard";
   return {
     subject,
@@ -362,14 +369,14 @@ export function renderTestEmail(opts: { brandName: string; sentAt: Date; timeZon
       title: subject,
       bodyHtml: [
         paragraph("This is a test email sent from Admin &gt; Emails &gt; Settings."),
-        paragraph(`If you can read this, sending through Resend works. Sent ${escapeHtml(when)}.`),
+        paragraph(`If you can read this, ${escapeHtml(via)}. Sent ${escapeHtml(when)}.`),
       ].join("\n"),
       footerHtml: "Only a signed-in dashboard administrator can send this test, and only to their own address.",
     }),
     text: [
       "This is a test email sent from Admin > Emails > Settings.",
       "",
-      `If you can read this, sending through Resend works. Sent ${when}.`,
+      `If you can read this, ${via}. Sent ${when}.`,
     ].join("\n"),
   };
 }

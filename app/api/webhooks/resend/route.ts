@@ -18,7 +18,7 @@
 // ignored, so Resend doesn't keep retrying them.
 
 import { NextResponse, after } from "next/server";
-import { getVerifiedDomain, getWebhookSecret, isInboundEnabled } from "@/lib/email/config";
+import { getVerifiedDomain, getWebhookSecret, isResendInboundEnabled } from "@/lib/email/config";
 import { verifyWebhookSignature } from "@/lib/email/webhook-signature";
 import { applyDeliveryEvent, fetchInboundBody, ingestReceived, isDeliveryEvent, parseReceivedEvent } from "@/lib/email/inbound";
 import { createEmailRuntime } from "@/lib/email/runtime";
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   const runtime = createEmailRuntime();
 
   if (type === "email.received") {
-    if (!isInboundEnabled()) return NextResponse.json({ ok: true, ignored: "receiving is turned off" });
+    if (!isResendInboundEnabled()) return NextResponse.json({ ok: true, ignored: "receiving is turned off" });
     const parsed = parseReceivedEvent(event.data, event.created_at);
     if (!parsed.ok) return NextResponse.json({ ok: true, ignored: parsed.error });
 

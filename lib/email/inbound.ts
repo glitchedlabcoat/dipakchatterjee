@@ -1,7 +1,8 @@
 // lib/email/inbound.ts
 //
 // Handles verified Resend webhook events (the signature is checked first,
-// in app/api/webhooks/resend/route.ts):
+// in app/api/webhooks/resend/route.ts), and holds the forward-only status
+// update that Brevo's webhook shares (lib/email/brevo-webhook.ts):
 //
 //   email.received  Feature D. Stores the message's metadata, then fetches
 //                   its body from Resend's Received emails API (webhooks
@@ -47,6 +48,12 @@ export type ParsedReceived = {
   messageId: string | null;
   receivedAt: string;
   attachments: InboundAttachment[];
+  /**
+   * The body, when the webhook carries it (Brevo). Stored with the message
+   * as "fetched", so it is never queued for a download. Resend's webhook
+   * has no body; it is fetched afterwards (fetchInboundBody).
+   */
+  body?: { text: string | null; html: string | null; truncated: boolean; replyTo: string[] };
 };
 
 const PROVIDER_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -155,6 +162,15 @@ export async function ingestReceived(
     subject: parsed.subject,
     attachments: parsed.attachments as unknown as Json,
     received_at: parsed.receivedAt,
+    ...(parsed.body
+      ? {
+          text_body: parsed.body.text,
+          html_body: parsed.body.html,
+          body_truncated: parsed.body.truncated,
+          body_status: "fetched",
+          reply_to_addresses: parsed.body.replyTo,
+        }
+      : {}),
   });
   return result.inserted ? { status: "stored", id: result.id } : { status: "duplicate", id: result.id };
 }
@@ -274,7 +290,46 @@ const RANK: Partial<Record<EmailStatus, number>> = {
 };
 
 export function isDeliveryEvent(type: string): boolean {
-  return type in EVENT_STATUS;
+  // Own keys only: "constructor" or "toString" must not count as events.
+  return Object.hasOwn(EVENT_STATUS, type);
+}
+
+/** One provider-reported status change for a message this site sent. */
+export type DeliveryUpdate = {
+  /** The provider's name, for the stored error text ("Brevo reported: …"). */
+  provider: string;
+  /** The message id as stored in email_messages.provider_message_id. */
+  providerId: string;
+  status: EmailStatus;
+  /** The provider's event in words, e.g. "bounced" or "hard bounce". */
+  eventName: string;
+  /** When the provider says it happened (ISO). */
+  at: string;
+  /** The provider's reason, already masked; stored, never logged. */
+  reason?: string | null;
+};
+
+/**
+ * Applies a delivery update by rank, so a late or repeated event can't move
+ * a message backwards. Shared by the Resend and Brevo webhooks.
+ */
+export async function applyDeliveryUpdate(store: EmailStore, update: DeliveryUpdate): Promise<"updated" | "ignored"> {
+  const row = await store.findMessageByProviderId(update.providerId);
+  if (!row) return "ignored";
+
+  const next = update.status;
+  const currentRank = RANK[row.status as EmailStatus] ?? 0;
+  const nextRank = RANK[next] ?? 0;
+  if (nextRank < currentRank || (nextRank === currentRank && row.status === next)) return "ignored";
+
+  const reason = update.reason ? ` (${update.reason})` : "";
+  await store.updateMessage(row.id, {
+    status: next,
+    last_event_at: update.at,
+    last_error: nextRank === 4 && next !== "complained" ? `${update.provider} reported: ${update.eventName}${reason}` : row.last_error,
+    updated_at: new Date().toISOString(),
+  });
+  return "updated";
 }
 
 export async function applyDeliveryEvent(
@@ -283,28 +338,15 @@ export async function applyDeliveryEvent(
   data: unknown,
   eventCreatedAt: unknown
 ): Promise<"updated" | "ignored"> {
-  const next = EVENT_STATUS[type];
+  const next = isDeliveryEvent(type) ? EVENT_STATUS[type] : undefined;
   const d = asRecord(data);
   const providerId = d && typeof d.email_id === "string" ? d.email_id : null;
   if (!next || !providerId || !PROVIDER_ID_RE.test(providerId)) return "ignored";
 
-  const row = await store.findMessageByProviderId(providerId);
-  if (!row) return "ignored";
-
-  const currentRank = RANK[row.status as EmailStatus] ?? 0;
-  const nextRank = RANK[next] ?? 0;
-  if (nextRank < currentRank || (nextRank === currentRank && row.status === next)) return "ignored";
-
   const at = typeof eventCreatedAt === "string" && Number.isFinite(Date.parse(eventCreatedAt))
     ? new Date(Date.parse(eventCreatedAt)).toISOString()
     : new Date().toISOString();
-  await store.updateMessage(row.id, {
-    status: next,
-    last_event_at: at,
-    last_error: nextRank === 4 && next !== "complained" ? `Resend reported: ${type.replace("email.", "")}` : row.last_error,
-    updated_at: new Date().toISOString(),
-  });
-  return "updated";
+  return applyDeliveryUpdate(store, { provider: "Resend", providerId, status: next, eventName: type.replace("email.", ""), at });
 }
 
 /** Recipient to use when replying to a received message. */

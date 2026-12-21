@@ -22,31 +22,9 @@ const USER_AGENT = "janatardipak-web/1.0 (+https://janatardipak.com)";
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_ERROR_LENGTH = 300;
 
-export type OutgoingEmail = {
-  from: string;
-  to: string[];
-  subject: string;
-  html: string;
-  text: string;
-  replyTo?: string | null;
-  headers?: Record<string, string> | null;
-  tags?: { name: string; value: string }[];
-};
-
-export type SendResult =
-  | { ok: true; id: string }
-  | {
-      ok: false;
-      retryable: boolean;
-      /** True when the request may have reached Resend (timeout, network drop, 5xx). */
-      outcomeUnknown: boolean;
-      status: number | null;
-      code: string;
-      message: string;
-      retryAfterMs?: number;
-    };
-
-export type FetchLike = typeof fetch;
+// The message and result types are shared by every provider client.
+import type { FetchLike, OutgoingEmail, SendResult } from "@/lib/email/transport";
+export type { FetchLike, OutgoingEmail, SendResult };
 
 function truncate(value: string): string {
   const oneLine = value.replace(/\s+/g, " ").trim();

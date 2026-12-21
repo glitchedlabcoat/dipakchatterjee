@@ -18,7 +18,7 @@
 // notifications are capped per hour (OFFICE_NOTIFICATIONS_PER_HOUR), and
 // the two together per day (COMPLAINT_EMAILS_PER_DAY). A flood of
 // complaints therefore can't flood the office's inbox, or use up the
-// Resend quota the administrators' own email depends on. A capped email is
+// provider quota the administrators' own email depends on. A capped email is
 // logged as "skipped" (Settings > System email history) rather than
 // silently dropped; the complaint itself is always saved.
 
@@ -27,9 +27,10 @@ import type { EmailKind, EmailStore } from "@/lib/email/store";
 export const RECEIPTS_PER_ADDRESS_PER_DAY = 3;
 export const RECEIPTS_PER_HOUR = 20;
 export const OFFICE_NOTIFICATIONS_PER_HOUR = 30;
-// Half of Resend's free plan (100 emails a day). The other half is left for
-// the administrators' own sending, capped at 50 a day in
-// app/admin/(protected)/emails/actions.ts.
+// Sized as half of Resend's free plan (100 emails a day), with the other
+// half left for the administrators' own sending (capped at 50 a day in
+// app/admin/(protected)/emails/actions.ts). Deliberately unchanged with
+// Brevo: a bigger provider quota is no reason to send more.
 export const COMPLAINT_EMAILS_PER_DAY = 50;
 
 const COMPLAINT_EMAIL_KINDS: EmailKind[] = ["complaint_receipt", "office_notification"];

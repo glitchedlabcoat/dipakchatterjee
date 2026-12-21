@@ -1,8 +1,9 @@
 // app/admin/(protected)/emails/sent/page.tsx
 //
-// Sent: an administrator's messages that Resend accepted (sent_at is set).
-// The badge shows what happened next, from Resend's webhook events:
-// "Accepted by Resend" until a delivery report arrives, then Delivered,
+// Sent: an administrator's messages the email provider accepted (sent_at
+// is set). The badge shows what happened next, from the provider's
+// webhook events: "Accepted for delivery" until a delivery report
+// arrives, then Delivered,
 // Delayed, Bounced, Marked as spam, Suppressed or Failed. Moving one to
 // Trashed only hides it here; an email can't be recalled from a recipient.
 
@@ -21,6 +22,7 @@ export const metadata: Metadata = {
 export default async function SentPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const page = parsePage((await searchParams).page);
   const provider = getProviderStatus();
+  const reportsConnected = provider.provider === "brevo" ? provider.brevoWebhookConfigured : provider.webhookConfigured;
   const supabase = await createClient();
   const { data, count, error } = await supabase
     .from("email_messages")
@@ -34,14 +36,15 @@ export default async function SentPage({ searchParams }: { searchParams: Promise
 
   return (
     <div>
-      <EmailsHeader active="sent" title="Sent" description="Messages Resend accepted, with their latest delivery status." />
+      <EmailsHeader active="sent" title="Sent" description="Messages the email provider accepted, with their latest delivery status." />
       {isMissingTable(error) && <MigrationNotice />}
-      {!provider.webhookConfigured && !isMissingTable(error) && (
+      {!reportsConnected && !isMissingTable(error) && (
         <Notice title="Delivery reports aren't connected">
           <p>
-            Messages here were accepted by Resend. Whether each one was delivered, bounced or marked as spam only shows once the
-            Resend webhook is set up (<code className="text-xs">RESEND_WEBHOOK_SECRET</code>). Until then they stay &ldquo;Accepted
-            by Resend&rdquo;.
+            Messages here were accepted by the email provider. Whether each one was delivered, bounced or marked as spam only
+            shows once the provider&apos;s delivery webhook is set up (
+            <code className="text-xs">{provider.provider === "resend" ? "RESEND_WEBHOOK_SECRET" : "BREVO_WEBHOOK_TOKEN"}</code>
+            ). Until then they stay &ldquo;Accepted for delivery&rdquo;.
           </p>
         </Notice>
       )}

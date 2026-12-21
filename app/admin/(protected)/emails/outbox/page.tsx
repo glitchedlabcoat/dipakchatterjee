@@ -1,10 +1,13 @@
 // app/admin/(protected)/emails/outbox/page.tsx
 //
 // Outbox: an administrator's messages (new messages, replies, test
-// emails) that Resend hasn't accepted yet. Queued and sending rows are
-// being worked on; failed and "not sent" rows wait for Retry. Every row
-// here exists in the database before any send is attempted, and retries
-// reuse the same Resend Idempotency-Key, so nothing is sent twice.
+// emails) that the email provider hasn't accepted yet. Queued and sending
+// rows are being worked on; failed and "not sent" rows wait for Retry.
+// Every row here exists in the database before any send is attempted.
+// With Brevo, a send whose outcome is unknown is never retried
+// automatically (lib/email/outbox.ts), so only an administrator's Retry
+// can send it again; with Resend (rollback), retries reuse the same
+// Idempotency-Key.
 
 import type { Metadata } from "next";
 import { createClient } from "@/utils/supabase/server";
@@ -38,20 +41,20 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
       <EmailsHeader
         active="outbox"
         title="Outbox"
-        description="Messages waiting to be accepted by Resend: queued, being sent, or failed."
+        description="Messages waiting to be accepted by the email provider: queued, being sent, or failed."
       />
       {isMissingTable(error) && <MigrationNotice />}
       {!provider.cronConfigured && !isMissingTable(error) && (
         <Notice tone="warn" title="Automatic retries aren't running">
           <p>
-            Messages are sent the moment you press Send. If Resend can&apos;t be reached, they wait here; they are only retried
+            Messages are sent the moment you press Send. If the email provider can&apos;t be reached, they wait here; they are only retried
             automatically once a scheduler calls <code className="text-xs">/api/cron/email</code> (see Settings). You can always
             press Retry.
           </p>
         </Notice>
       )}
       {rows.length === 0 ? (
-        <EmptyState>{isMissingTable(error) ? "No outbox yet." : "Nothing waiting. Everything you sent was accepted by Resend."}</EmptyState>
+        <EmptyState>{isMissingTable(error) ? "No outbox yet." : "Nothing waiting. Everything you sent was accepted for delivery."}</EmptyState>
       ) : (
         <ul className="bg-white border border-line rounded-xl divide-y divide-line overflow-hidden">
           {rows.map((row) => (
@@ -61,8 +64,9 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
       )}
       <Pager base="/admin/emails/outbox" page={page} total={count ?? 0} label="Outbox" />
       <p className="text-xs text-ink-400 mt-6">
-        Retry sends the same message again with the same Resend idempotency key, so if Resend had in fact accepted it in the last
-        24 hours, the recipient still gets it once. A failed message can be moved to Trashed; a queued or sending one can&apos;t.
+        Retry sends the message again. If its error says the outcome is unknown, the provider may already have delivered it:
+        check the provider&apos;s email log first (in Brevo, the transactional logs), because with Brevo a retry can arrive twice. A
+        failed message can be moved to Trashed; a queued or sending one can&apos;t.
       </p>
     </div>
   );

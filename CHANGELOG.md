@@ -5,6 +5,66 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.24.0] - 2026-12-21
+
+All of the site's email can now go through Brevo instead of Resend: receipts, office notifications, reminders, New Message, Reply, test emails and the admin login code, and the dashboard Inbox can receive through Brevo's inbound parsing. Nothing changes until `BREVO_API_KEY` is set on Render (and, for receiving, `BREVO_INBOUND_ENABLED=true` with the receiving subdomain's MX records). Until then Resend sends, as before, and unsetting the key later rolls back. No migration.
+
+### Added
+
+- **Provider selection** (`lib/email/transport.ts`):
+  - `BREVO_API_KEY` set → Brevo.
+  - Otherwise `RESEND_API_KEY` → Resend, as a rollback.
+  - Otherwise nothing is sent. Providers never switch by themselves.
+- **Brevo client** (`lib/email/brevo.ts`): `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header and a 10 s timeout.
+  - **Retryable:** 429 and never-connected errors.
+  - **Outcome unknown:** 5xx, timeouts and dropped connections.
+  - **Permanent:** other 4xx.
+  - **Masking:** addresses in error text are masked.
+- **`/api/webhooks/brevo`** for delivery reports:
+  - **Off by default:** 404 until `BREVO_WEBHOOK_TOKEN` (32+ characters) is set.
+  - **Authentication:** the token must arrive as `X-Webhook-Token` (set through the webhook's documented `headers` option) or as `Authorization: Bearer`. It is compared in constant time before the body is read.
+  - **Limits:** 256 KB; single or batched events, up to 500.
+  - **Status:** forward only.
+  - **Ignored:** opens, clicks and unsubscribes.
+  - **Logs:** nothing from the payload is logged.
+- **Receiving through Brevo:** `/api/webhooks/brevo/inbound`.
+  - **Off by default:** 404 without `BREVO_WEBHOOK_TOKEN`. The token is checked before the body is read. Mail is acknowledged and dropped while `BREVO_INBOUND_ENABLED` isn't `true`.
+  - **Limits:** 5 MB; `{ items: [...] }`, up to 50 items.
+  - **Validation:** addresses, names and subject cleaned, a strict Message-ID, bodies capped, `received_at` = arrival time.
+  - **Storage:** through the shared `ingestReceived()`. Only mail for the site's domain or its subdomains, To plus envelope Recipients. Stored once per Brevo `Uuid` (`brevo_<uuid>`, or a hash of the Message-ID). The body arrives inline and is never downloaded.
+  - **Attachments:** metadata only; download tokens are never stored.
+  - **Switches:** separate. `RESEND_INBOUND_ENABLED` now only governs Resend's `email.received`.
+- **Config:** `BREVO_API_KEY`, `BREVO_FROM_EMAIL` (falls back to `RESEND_FROM_EMAIL`'s address), `BREVO_WEBHOOK_TOKEN` and `BREVO_INBOUND_ENABLED`.
+
+### Changed
+
+- **Outbox duplicate safety without idempotency** (Brevo documents none):
+  - **Sent automatically:** only fresh rows, and rows whose last attempt definitely wasn't accepted.
+  - **Marked failed, with an explanation:** unknown outcomes, interrupted sends, and rows Resend attempted before the switch.
+  - **Resent only by** an administrator's Retry.
+- **Admin login code:** sent through the active provider, never queued.
+  - **Failures:** it fails closed on any provider error.
+  - **Production without a provider:** it fails closed without printing the code.
+  - **Logs:** the provider and error type only, never the address, code or key.
+- **Admin wording:**
+  - "Accepted for delivery" replaces "Accepted by Resend".
+  - Settings shows the active provider and its delivery-report setting.
+  - The test email and each sent message name the provider.
+  - The Outbox explains Retry for unknown outcomes.
+  - The Inbox names the provider that receives, and explains Brevo's setup while receiving is off.
+  - A received message with no SPF/DKIM/DMARC results shows "Sender not verified" instead of nothing.
+- **Delivery status code:** the forward-only update is now one shared function, `applyDeliveryUpdate()` in `lib/email/inbound.ts`.
+- **Docs:**
+  - `docs/email-system.md` gains "Email provider: Brevo" (setup, webhook creation, receiving through Brevo, rollback, retiring Resend).
+  - `.env.example` documents the `BREVO_*` variables.
+- **Kept as they were:**
+  - **Caps:** unchanged.
+  - **Privacy notice:** still names Resend; wording that names Brevo awaits approval.
+
+### Security
+
+- **Resend webhook:** event types named after built-in object properties (`constructor`, `toString`) no longer count as delivery events. The lookup now uses `Object.hasOwn`; only a signed Resend request could have sent one.
+
 ## [v1.23.0] - 2026-12-21
 
 About Dipak and Notable People get pages of their own, `/about` and `/notable-people`, next to Record of Service at `/notable-works`. On the homepage, the hero bio, the Notable People gallery and the posts section each end in a "Read More" link to their page. The public site's links no longer carry arrows.

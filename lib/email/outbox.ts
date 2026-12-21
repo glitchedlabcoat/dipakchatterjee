@@ -1,9 +1,11 @@
 // lib/email/outbox.ts
 //
-// Delivers queued rows of public.email_messages through Resend.
+// Delivers queued rows of public.email_messages through the configured
+// provider: Brevo while BREVO_API_KEY is set, otherwise Resend (see
+// lib/email/transport.ts).
 //
 // Life of a message:
-//   pending ──claim──> sending ──Resend 2xx──> sent ──webhooks──> delivered
+//   pending ──claim──> sending ──provider 2xx──> sent ──webhooks──> delivered
 //      ^                  │                                      / bounced …
 //      └── retryable ─────┤
 //          error          └── permanent error / out of attempts ──> failed
@@ -16,18 +18,28 @@
 //   2. claimMessage() is a compare-and-set on (status, attempts), so two
 //      workers (an after() callback and the cron route) can't both send a
 //      row.
-//   3. Every send carries Idempotency-Key = dedupe_key with a payload
-//      frozen on the first attempt, so even a retry after an ambiguous
-//      failure (timeout, 5xx) is collapsed by Resend into the original
-//      send. Resend keeps keys for 24 hours, so automatic retries stop
-//      after RETRY_WINDOW_MS (23 h); the admin "Retry" button exists for
-//      anything later.
+//   3. With Resend, every send carries Idempotency-Key = dedupe_key with
+//      a payload frozen on the first attempt, so even a retry after an
+//      ambiguous failure (timeout, 5xx) is collapsed by Resend into the
+//      original send. Resend keeps keys for 24 hours, so automatic
+//      retries stop after RETRY_WINDOW_MS (23 h); the admin "Retry"
+//      button exists for anything later.
+//   3b. Brevo documents no idempotency key (idempotentRetries: false), so
+//      a repeat of an accepted request is a second email. With Brevo only
+//      two kinds of row are sent automatically: fresh ones (never handed
+//      to a provider, attempts = 0) and ones whose last attempt was a
+//      definite refusal (429, or no connection at all), stored with
+//      RETRY_SAFE_PREFIX. A timeout, dropped connection, 5xx or a send
+//      interrupted by a restart is an unknown outcome: the row becomes
+//      "failed" with an explanation, and only an administrator's Retry
+//      (after checking the provider's log) sends it again. The same rule
+//      covers rows Resend attempted before the switch to Brevo.
 
 import { SITE_URL } from "@/lib/site-url";
 import { formatReferenceNumber } from "@/lib/reference";
 import type { EmailMessageRow } from "@/types/domain";
 import type { Json } from "@/types/database.types";
-import type { OutgoingEmail, SendResult } from "@/lib/email/resend";
+import { PROVIDER_LABEL, type EmailProvider, type OutgoingEmail, type SendResult } from "@/lib/email/transport";
 import type { EmailStore } from "@/lib/email/store";
 import { brandNameOf, resolveSender, type EmailSettings } from "@/lib/email/settings";
 import { describeSchedule } from "@/lib/email/schedule";
@@ -38,13 +50,19 @@ export const BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 6 * 3
 export const RETRY_WINDOW_MS = 23 * 3_600_000;
 export const STALE_CLAIM_MS = 10 * 60_000;
 export const MAX_REMINDER_ITEMS = 50;
+/** Marks last_error when the provider definitely didn't accept the message, so a retry can't duplicate it. */
+export const RETRY_SAFE_PREFIX = "Not accepted, will retry: ";
 
 export type Sender = (email: OutgoingEmail, idempotencyKey: string) => Promise<SendResult>;
 
 export type OutboxDeps = {
   store: EmailStore;
-  /** null when RESEND_API_KEY isn't configured. */
+  /** null when no provider is configured (neither BREVO_API_KEY nor RESEND_API_KEY). */
   send: Sender | null;
+  /** Which provider `send` reaches, for messages and labels. */
+  provider?: EmailProvider;
+  /** False for a provider without idempotency keys (Brevo): see rule 3b above. Defaults to true. */
+  idempotentRetries?: boolean;
   now?: () => Date;
   siteUrl?: string;
 };
@@ -99,7 +117,7 @@ async function renderSystemMessage(
   now: Date
 ): Promise<RenderOutcome> {
   const from = resolveSender(settings);
-  if (!from) return { ok: false, reason: "No sender is configured (RESEND_FROM_EMAIL is not set on the server)." };
+  if (!from) return { ok: false, reason: "No sender is configured (set BREVO_FROM_EMAIL or RESEND_FROM_EMAIL on the server)." };
 
   const brandName = brandNameOf(settings);
   const timeZone = settings.schedule.timezone;
@@ -151,9 +169,17 @@ async function renderSystemMessage(
   return { ok: false, reason: "The message has no content to send." };
 }
 
-function describeFailure(result: Extract<SendResult, { ok: false }>): string {
-  const base = `${result.code}: ${result.message}`;
-  return result.outcomeUnknown ? `${base} (Resend may have accepted it; retries reuse the same idempotency key)` : base;
+function providerName(deps: OutboxDeps): string {
+  return deps.provider ? PROVIDER_LABEL[deps.provider] : "The email provider";
+}
+
+function describeFailure(result: Extract<SendResult, { ok: false }>, deps: OutboxDeps): string {
+  const base = `${deps.provider ? `${PROVIDER_LABEL[deps.provider]} ` : ""}${result.code}: ${result.message}`;
+  if (!result.outcomeUnknown) return base;
+  const name = providerName(deps);
+  return deps.idempotentRetries === false
+    ? `${base} (Outcome unknown: ${name} may have accepted it. It isn't retried automatically, because ${name} has no duplicate protection. Check ${name}'s transactional log; press Retry only if it wasn't sent.)`
+    : `${base} (${name} may have accepted it; retries reuse the same idempotency key)`;
 }
 
 export async function deliverMessage(
@@ -175,9 +201,23 @@ export async function deliverMessage(
   if (!due && !staleClaim) return row.status === "sending" ? { status: "busy" } : { status: "not_due" };
 
   if (!deps.send) {
-    const reason = "Email sending is not configured (RESEND_API_KEY is not set on the server).";
+    const reason = "Email sending is not configured (set BREVO_API_KEY on the server).";
     await store.updateMessage(id, { status: "skipped", last_error: reason, updated_at: nowIso });
     return { status: "skipped", reason };
+  }
+
+  // Rule 3b: without provider idempotency, only fresh rows and definite
+  // refusals are sent automatically.
+  const idempotent = deps.idempotentRetries !== false;
+  const retrySafe = row.status === "pending" && (row.last_error ?? "").startsWith(RETRY_SAFE_PREFIX);
+  if (!idempotent && (staleClaim || (row.attempts > 0 && !retrySafe))) {
+    const name = providerName(deps);
+    const reason = staleClaim
+      ? `Outcome unknown: a send to ${name} was interrupted before its result was recorded. It isn't retried automatically, because ${name} has no duplicate protection. Check ${name}'s transactional log; press Retry only if it wasn't sent.`
+      : `Not sent automatically: an earlier attempt (for example through Resend, before the switch to ${name}) may have been delivered. Check that provider's log; press Retry only if it wasn't sent.`;
+    const failed = await store.claimMessage(row, { status: "failed", last_error: reason, claimed_at: null, updated_at: nowIso });
+    if (!failed) return { status: "busy" };
+    return { status: "failed", error: reason };
   }
 
   const claimed = await store.claimMessage(row, {
@@ -230,7 +270,7 @@ export async function deliverMessage(
   if (result.ok) {
     await store.updateMessage(id, {
       status: "sent",
-      provider_message_id: result.id,
+      provider_message_id: result.id || null,
       sent_at: nowIso,
       last_error: null,
       claimed_at: null,
@@ -239,7 +279,7 @@ export async function deliverMessage(
     return { status: "sent", providerId: result.id };
   }
 
-  const error = describeFailure(result);
+  const error = describeFailure(result, deps);
   const firstAttemptMs = Date.parse(claimed.first_attempt_at ?? nowIso);
   if (result.retryable && claimed.attempts < MAX_ATTEMPTS) {
     const backoff = BACKOFF_MS[Math.min(claimed.attempts - 1, BACKOFF_MS.length - 1)];
@@ -249,7 +289,7 @@ export async function deliverMessage(
       await store.updateMessage(id, {
         status: "pending",
         next_attempt_at: nextAttemptAt,
-        last_error: error,
+        last_error: idempotent ? error : `${RETRY_SAFE_PREFIX}${error}`,
         claimed_at: null,
         updated_at: nowIso,
       });

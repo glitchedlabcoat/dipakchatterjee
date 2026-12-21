@@ -16,8 +16,7 @@
 // column and the dashboard's phone field stay put so it can be
 // re-enabled later, but no OTP is ever dispatched over it right now.
 //
-// This used to be skippable whenever RESEND_API_KEY/RESEND_FROM_EMAIL
-// weren't set, on the theory that a code nobody could ever receive
+// This used to be skippable whenever the email provider wasn't set up, on the theory that a code nobody could ever receive
 // shouldn't lock the admin out. In practice that made OTP silently
 // optional — the exact "password alone gets you into the dashboard"
 // bypass this file now closes. The only remaining fail-safe is the
@@ -27,10 +26,14 @@
 // configured but an email address exists, the code is logged to the
 // server console instead of a real inbox — enough to complete the flow
 // in local development without ever bypassing the step. Configure
-// RESEND_API_KEY/RESEND_FROM_EMAIL to actually deliver it by email.
+// BREVO_API_KEY and BREVO_FROM_EMAIL to deliver it by email (Resend's
+// RESEND_API_KEY/RESEND_FROM_EMAIL still work as a rollback; see
+// lib/email/transport.ts). A provider error fails closed: login waits
+// until the code can be delivered, it is never skipped.
 import { createServiceClient } from "@/utils/supabase/admin";
 import { generateOtp, hashOtp, verifyOtpHash, OTP_TTL_MS, OTP_MAX_ATTEMPTS } from "@/lib/otp";
 import { sendOtpEmail } from "@/lib/notify/email";
+import { isEmailConfigured } from "@/lib/email/config";
 import { sendOtpSms } from "@/lib/notify/sms";
 
 // Flip back to true to re-enable the SMS leg once a provider + a
@@ -90,7 +93,7 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
   });
   if (error) throw new Error(error.message);
 
-  const emailConfigured = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
+  const emailConfigured = isEmailConfigured();
 
   if (!emailConfigured) {
     // Dev-only fallback so the mandatory OTP step can still be
@@ -103,14 +106,14 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
       throw new Error("Could not send the login code: email delivery is not configured on the server.");
     }
     console.warn(
-      `[otp] RESEND_API_KEY/RESEND_FROM_EMAIL not set — dev fallback, your login code is: ${code} (expires in 5 minutes)`
+      `[otp] Email sending isn't configured (BREVO_API_KEY/BREVO_FROM_EMAIL) — dev fallback, your login code is: ${code} (expires in 5 minutes)`
     );
   } else {
     const emailResult = await sendOtpEmail(admin.email, code);
     if (emailResult.error) console.error("[otp] email send failed:", emailResult.error);
     if (!emailResult.sent) {
       throw new Error(
-        "Could not send the login code by email. Check that RESEND_API_KEY/RESEND_FROM_EMAIL in .env.local are correct."
+        "Could not send the login code by email. Check the email provider settings on the server (BREVO_API_KEY and BREVO_FROM_EMAIL) and try again."
       );
     }
   }

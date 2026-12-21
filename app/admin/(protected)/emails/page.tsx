@@ -1,7 +1,8 @@
 // app/admin/(protected)/emails/page.tsx
 //
-// Inbox: mail received at the verified domain through Resend (see
-// lib/email/inbound.ts). Bounded: 25 per page, newest first, with a
+// Inbox: mail received at the verified domain, through Brevo's inbound
+// parsing (BREVO_INBOUND_ENABLED, lib/email/brevo-inbound.ts) or Resend
+// (RESEND_INBOUND_ENABLED, lib/email/inbound.ts). Bounded: 25 per page, newest first, with a
 // subject/sender search and an unread filter; trashed mail is in
 // Trashed instead. Reads go through the signed-in user's client, so RLS
 // (is_admin(): any dashboard profile) applies on top of the layout's own
@@ -73,7 +74,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <EmailsHeader
         active="inbox"
         title="Inbox"
-        description={`Messages sent to addresses at @${domain}, received through Resend.`}
+        description={`Messages sent to addresses at @${domain}${provider.inboundProvider ? `, received through ${provider.inboundProvider === "brevo" ? "Brevo" : "Resend"}` : ""}.`}
       />
 
       {isMissingTable(error) && <MigrationNotice />}
@@ -85,14 +86,27 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             reminders and New Message) works as normal.
           </p>
           <p>
-            Turning it on needs receiving set up for the domain in Resend (MX record), the webhook subscribed to{" "}
-            <code className="text-xs">email.received</code>, and <code className="text-xs">RESEND_INBOUND_ENABLED=true</code>{" "}
+            Turning it on with Brevo needs a receiving subdomain (for example reply.{domain}) with Brevo&apos;s MX records,
+            a Brevo inbound webhook pointing at{" "}
+            <code className="text-xs">https://janatardipak.com/api/webhooks/brevo/inbound</code> that sends the{" "}
+            <code className="text-xs">BREVO_WEBHOOK_TOKEN</code>, and <code className="text-xs">BREVO_INBOUND_ENABLED=true</code>{" "}
             on Render; see <code className="text-xs">docs/email-system.md</code>.
           </p>
         </Notice>
       )}
 
-      {provider.inboundEnabled && !provider.webhookConfigured && !isMissingTable(error) && (
+      {provider.inboundProvider === "brevo" && !provider.brevoWebhookConfigured && !isMissingTable(error) && (
+        <Notice tone="warn" title="Receiving isn't connected yet">
+          <p>
+            Receiving through Brevo is switched on, but <code className="text-xs">BREVO_WEBHOOK_TOKEN</code> isn&apos;t set
+            on Render (or is under 32 characters), so Brevo&apos;s inbound webhook is refused and mail sent to @{domain}{" "}
+            doesn&apos;t reach this inbox.
+          </p>
+          <p>Sending (receipts, notifications, reminders and New message) works without it.</p>
+        </Notice>
+      )}
+
+      {provider.inboundProvider === "resend" && !provider.webhookConfigured && !isMissingTable(error) && (
         <Notice tone="warn" title="Receiving isn't connected yet">
           <p>
             Mail sent to @{domain} does not reach this inbox until three things are set up: receiving is turned on for
@@ -226,8 +240,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       )}
 
       <p className="text-xs text-ink-400 mt-6">
-        Received messages are deleted automatically after 365 days. Attachments are listed by name and size only; open
-        them from the Resend dashboard if needed.
+        Received messages are deleted automatically after 365 days. Attachments are listed by name and size only;
+        they aren&apos;t downloaded to this site.
       </p>
     </div>
   );

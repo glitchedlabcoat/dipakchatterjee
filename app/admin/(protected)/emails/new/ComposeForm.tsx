@@ -2,8 +2,8 @@
 //
 // The composer. Save draft writes to the database (the URL then carries
 // ?draft=<id>, so a reload resumes it); Send goes through the server,
-// which validates everything again and reports "sent" only once Resend
-// accepted the message. One composition = one email: the requestId (or
+// which validates everything again and reports "sent" only once the
+// email provider accepted the message. One composition = one email: the requestId (or
 // the draft) is the server's duplicate guard, so a double-click or a
 // retried request can't send twice.
 "use client";
@@ -100,7 +100,7 @@ export default function ComposeForm({
       if (!result.ok) {
         setError(result.error);
         if ("queuedId" in result && result.queuedId) {
-          // It's in the Outbox now (Resend refused it). Keep the text so it
+          // It's in the Outbox now (the provider refused it). Keep the text so it
           // can be fixed, but as a new message, never the same one again.
           setDraftId(null);
           setUpdatedAt(null);

@@ -1,10 +1,17 @@
 // lib/notify/email.ts
 //
-// Sends the login OTP by email via Resend's REST API (no SDK
-// dependency needed — it's a single authenticated POST). Resolves to a
-// soft failure rather than throwing when RESEND_API_KEY isn't set, for
-// the same reason as lib/notify/sms.ts: a missing channel shouldn't be
-// able to lock the admin out on its own.
+// Sends the login OTP by email through the same provider as the rest of
+// the site's mail (lib/email/transport.ts: Brevo when BREVO_API_KEY is
+// set, Resend while only RESEND_API_KEY is). It goes out directly, not
+// through the outbox: a login code is only useful for 5 minutes, so it
+// is never queued, retried or stored. Resolves to a soft result rather
+// than throwing; lib/otp-login.ts decides what a failure means (it fails
+// closed). Errors are returned with email addresses masked and the code
+// itself removed, because the caller logs them.
+import { randomUUID } from "node:crypto";
+import { formatMailbox } from "@/lib/email/address";
+import { getDefaultSender } from "@/lib/email/config";
+import { getTransport, PROVIDER_LABEL, redactEmails } from "@/lib/email/transport";
 
 const BRAND_NAME = "Dipak Chatterjee";
 const BRAND_NAVY = "#151F33";
@@ -104,35 +111,24 @@ export function buildOtpEmailText(code: string, timestamp: string): string {
 }
 
 export async function sendOtpEmail(toEmail: string, code: string): Promise<EmailResult> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!apiKey || !fromEmail) return { sent: false, skipped: true };
+  const transport = getTransport();
+  const sender = getDefaultSender();
+  if (!transport || !sender) return { sent: false, skipped: true };
 
   const timestamp = formatTimestamp(new Date());
+  const result = await transport.send(
+    {
+      from: formatMailbox(sender.name, sender.address),
+      to: [toEmail],
+      subject: `${code} is your ${BRAND_NAME} admin verification code`,
+      html: buildOtpEmailHtml(code, timestamp),
+      text: buildOtpEmailText(code, timestamp),
+      tags: [{ name: "kind", value: "login_code" }],
+    },
+    `otp:${randomUUID()}`
+  );
+  if (result.ok) return { sent: true, skipped: false };
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: toEmail,
-        subject: `${code} is your ${BRAND_NAME} admin verification code`,
-        html: buildOtpEmailHtml(code, timestamp),
-        text: buildOtpEmailText(code, timestamp),
-      }),
-    });
-
-    if (!res.ok) {
-      const body = await res.text();
-      return { sent: false, skipped: false, error: `Resend ${res.status}: ${body}` };
-    }
-
-    return { sent: true, skipped: false };
-  } catch (err) {
-    return { sent: false, skipped: false, error: err instanceof Error ? err.message : "Resend request failed" };
-  }
+  const detail = redactEmails(`${result.code}: ${result.message}`).split(code).join("[code]");
+  return { sent: false, skipped: false, error: `${PROVIDER_LABEL[transport.provider]} ${detail}` };
 }

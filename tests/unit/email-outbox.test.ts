@@ -285,13 +285,13 @@ test("automatic retries stop at the 23-hour idempotency window", async () => {
   assert.deepEqual(statuses, ["retry_scheduled", "retry_scheduled", "retry_scheduled", "retry_scheduled", "failed"]);
 });
 
-test("without RESEND_API_KEY a message is skipped with a clear reason", async () => {
+test("without a provider key a message is skipped with a clear reason", async () => {
   const { store, deps } = setup();
   const c = store.addComplaint();
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: null }, store.clock());
   const outcome = await deliverMessage({ ...deps, send: null }, ids[0]);
   assert.equal(outcome.status, "skipped");
-  assert.match(store.messages.get(ids[0])!.last_error ?? "", /RESEND_API_KEY/);
+  assert.match(store.messages.get(ids[0])!.last_error ?? "", /BREVO_API_KEY/);
 });
 
 test("two workers racing for one message send it once; a stuck claim is recovered later", async () => {

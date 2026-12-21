@@ -15,7 +15,7 @@ export default function TestEmailButton() {
     setMessage(null);
     startTransition(async () => {
       const result = await sendTestEmail();
-      setMessage(result.ok ? { ok: true, text: `Test email accepted by Resend for ${result.to}.` } : { ok: false, text: result.error });
+      setMessage(result.ok ? { ok: true, text: `Test email accepted by ${result.provider} for ${result.to}.` } : { ok: false, text: result.error });
       router.refresh();
     });
   }

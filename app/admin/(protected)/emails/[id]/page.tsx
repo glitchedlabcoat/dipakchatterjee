@@ -3,9 +3,11 @@
 // One received message. The plain-text view is the default and never
 // interprets markup. The HTML view is sanitized on the server
 // (lib/email/sanitize.ts) and shown in a sandboxed iframe with remote
-// images removed. Authentication results (SPF/DKIM/DMARC, from Resend)
-// are shown so a spoofed sender is visible; nothing in the message is
-// ever acted on automatically.
+// images removed. Authentication results (SPF/DKIM/DMARC) are shown when
+// the provider reports them (Resend does; Brevo's inbound parsing
+// doesn't, so those messages say the sender isn't verified), so a spoofed
+// sender is visible; nothing in the message is ever acted on
+// automatically.
 
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -14,6 +16,7 @@ import { AlertTriangle, ArrowLeft, Paperclip, ShieldCheck } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { emailPreviewDocument, htmlToText, sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { replyRecipient, type InboundAttachment } from "@/lib/email/inbound";
+import { isBrevoInboundId } from "@/lib/email/brevo-inbound";
 import EmailsHeader from "../EmailsHeader";
 import TrashButton from "../TrashButton";
 import { Notice, StatusBadge, formatWhen } from "../shared";
@@ -34,7 +37,17 @@ function formatBytes(size: number | null): string {
 }
 
 function AuthResults({ spf, dkim, dmarc }: { spf: string | null; dkim: string | null; dmarc: string | null }) {
-  if (!spf && !dkim && !dmarc) return null;
+  if (!spf && !dkim && !dmarc) {
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-saffron/40 bg-saffron-100 text-saffron-600 px-4 py-3 text-xs">
+        <AlertTriangle className="w-4 h-4 shrink-0" />
+        <p>
+          <span className="font-semibold">Sender not verified.</span> The email provider didn&apos;t report SPF, DKIM or
+          DMARC for this message, so the From address may be forged. Don&apos;t act on requests in it without checking.
+        </p>
+      </div>
+    );
+  }
   const passed = dmarc === "pass";
   return (
     <div
@@ -75,10 +88,15 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
   const text = message.text_body ?? (message.html_body ? htmlToText(message.html_body) : null);
   const attachments = Array.isArray(message.attachments) ? (message.attachments as unknown as InboundAttachment[]) : [];
   const replyTo = replyRecipient(message);
+  const viaBrevo = isBrevoInboundId(message.provider_email_id);
 
   return (
     <div>
-      <EmailsHeader active={trashed ? "trash" : "inbox"} title="Message" description="A message received through Resend." />
+      <EmailsHeader
+        active={trashed ? "trash" : "inbox"}
+        title="Message"
+        description={`A message received through ${viaBrevo ? "Brevo" : "Resend"}.`}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <Link
@@ -143,8 +161,9 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
               ))}
             </ul>
             <p className="text-xs text-ink-400 mt-2">
-              Attachments are not downloaded to this site. Open them from the Resend dashboard only if you trust the
-              sender.
+              {viaBrevo
+                ? "Attachments are not downloaded to this site and can't be opened here. If you need a file and trust the sender, ask them to send it to an address you read."
+                : "Attachments are not downloaded to this site. Open them from the Resend dashboard only if you trust the sender."}
             </p>
           </div>
         )}
@@ -158,6 +177,7 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
           bodyStatus={message.body_status}
           bodyError={message.body_error}
           truncated={message.body_truncated}
+          fullCopyNote={viaBrevo ? "The rest of the message wasn't kept." : "The full copy is in Resend."}
         />
       </div>
 

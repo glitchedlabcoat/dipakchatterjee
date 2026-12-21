@@ -241,12 +241,12 @@ test("a resubmitted New Message (same composition) is not sent twice", async () 
   assert.equal(sender.calls.length, 1);
 });
 
-test("without RESEND_API_KEY nothing is queued and the composer says why", async () => {
+test("without a provider key nothing is queued and the composer says why", async () => {
   const store = fresh();
   runtime.send = null;
   const r = await actions.sendComposedEmail(draftInput());
   assert.equal(r.ok, false);
-  assert.match(r.ok ? "" : r.error, /RESEND_API_KEY/);
+  assert.match(r.ok ? "" : r.error, /BREVO_API_KEY/);
   assert.equal(store.messageList().length, 0);
 });
 

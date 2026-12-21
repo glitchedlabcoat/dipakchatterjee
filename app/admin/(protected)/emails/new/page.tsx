@@ -68,7 +68,7 @@ export default async function NewMessagePage({ searchParams }: { searchParams: P
       <EmailsHeader
         active="new"
         title={initial ? "Edit draft" : "New Message"}
-        description="Write a plain-text email from the office address. Save it as a draft or send it through Resend."
+        description="Write a plain-text email from the office address. Save it as a draft or send it."
       />
 
       {missing && <MigrationNotice />}
@@ -76,7 +76,7 @@ export default async function NewMessagePage({ searchParams }: { searchParams: P
       {!canSend && (
         <Notice tone="warn" title="Sending isn't configured">
           <p>
-            Set <code className="text-xs">RESEND_API_KEY</code> and <code className="text-xs">RESEND_FROM_EMAIL</code> in the
+            Set <code className="text-xs">BREVO_API_KEY</code> and <code className="text-xs">BREVO_FROM_EMAIL</code> in the
             Render dashboard (Environment) to send email. You can still save drafts.
           </p>
         </Notice>
@@ -93,8 +93,8 @@ export default async function NewMessagePage({ searchParams }: { searchParams: P
       </div>
 
       <p className="text-xs text-ink-400 mt-4">
-        &ldquo;Accepted by Resend&rdquo; means Resend took the message; &ldquo;Delivered&rdquo; appears in Sent once the
-        recipient&apos;s mail server confirms it (needs the Resend webhook). Sending is limited to 20 messages an hour and 50 a
+        &ldquo;Accepted for delivery&rdquo; means the email provider took the message; &ldquo;Delivered&rdquo; appears in
+        Sent once the recipient&apos;s mail server confirms it (needs the provider&apos;s delivery webhook). Sending is limited to 20 messages an hour and 50 a
         day across all administrators.
       </p>
     </div>

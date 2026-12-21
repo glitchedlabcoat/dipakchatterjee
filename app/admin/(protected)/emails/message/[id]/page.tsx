@@ -11,6 +11,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
+import { PROVIDER_LABEL, providerOfMessageId } from "@/lib/email/transport";
 import { draftRecipientsToInput, folderOf, messageTrashBlockedReason } from "@/lib/email/mailbox";
 import EmailsHeader from "../../EmailsHeader";
 import RetryButton from "../../settings/RetryButton";
@@ -30,6 +31,12 @@ const SECTION = {
   trash: { tab: "trash", href: "/admin/emails/trash", label: "Trashed" },
 } as const;
 
+/** Which provider took the message, read from the id it returned. */
+function acceptedLabel(providerMessageId: string | null): string {
+  const provider = providerOfMessageId(providerMessageId);
+  return provider ? `Accepted by ${PROVIDER_LABEL[provider]}` : "Accepted for delivery";
+}
+
 export default async function OutboundMessagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
@@ -38,7 +45,7 @@ export default async function OutboundMessagePage({ params }: { params: Promise<
   const { data: row } = await supabase
     .from("email_messages")
     .select(
-      "id, kind, status, to_addresses, subject, body_text, created_at, updated_at, queued_at, sent_at, last_event_at, last_error, attempts, next_attempt_at, trashed_at, inbound_id"
+      "id, kind, status, to_addresses, subject, body_text, created_at, updated_at, queued_at, sent_at, provider_message_id, last_event_at, last_error, attempts, next_attempt_at, trashed_at, inbound_id"
     )
     .eq("id", id)
     .maybeSingle();
@@ -90,7 +97,7 @@ export default async function OutboundMessagePage({ params }: { params: Promise<
             <dd className="text-navy-900 break-all">{to || "—"}</dd>
             <dt className="text-ink-400">Queued</dt>
             <dd className="text-ink-600">{formatWhen(row.queued_at)}</dd>
-            <dt className="text-ink-400">Accepted by Resend</dt>
+            <dt className="text-ink-400">{acceptedLabel(row.provider_message_id)}</dt>
             <dd className="text-ink-600">{formatWhen(row.sent_at)}</dd>
             {row.last_event_at && (
               <>

@@ -48,6 +48,101 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.24.0",
+    date: "2026-12-21",
+    title: "The website's email, sending and receiving, can now go through Brevo",
+    simple: {
+      summary: [
+        "Every email the website sends can now go through Brevo instead of Resend: complaint receipts to citizens, new-complaint notifications to the office, reminders, messages and replies written in the dashboard, test emails, and the code that is emailed when an administrator signs in. Nothing changes until the Brevo key is added on Render. Until then everything keeps going through Resend, exactly as before.",
+        "In the Emails section, a message the provider has taken now shows \"Accepted for delivery\" instead of \"Accepted by Resend\". Settings → Provider status names the provider that is sending, and a test email says which one sent it. Each sent message shows which provider took it.",
+        "Brevo has no protection against sending the same email twice, so the website never resends a Brevo email by itself when it can't tell whether Brevo took it (for example after a timeout). Such a message shows as Failed with \"Outcome unknown\". Check Brevo's email log first, and press Retry only if it wasn't sent.",
+        "Signing in still needs the emailed code. If Brevo can't send it, sign-in waits until it can; it is never skipped.",
+        "The dashboard Inbox can now receive email through Brevo too: mail sent to an address such as office@reply.janatardipak.com appears in Emails → Inbox, where it can be read and answered. Receiving stays off until it is switched on (it needs a small DNS change first). Messages received through Brevo say \"Sender not verified\", because Brevo doesn't report whether the sender is genuine, so check before acting on anything in them. Attachments are listed by name and size but can't be opened from the dashboard.",
+        "The sending limits stay the same.",
+      ],
+      tutorial: [
+        "Before switching: approve the privacy notice wording that names Brevo (drafted, not yet on the site).",
+        "In Brevo, authenticate the janatardipak.com domain and create an API key. On Render, set BREVO_API_KEY and BREVO_FROM_EMAIL. Never paste the key into the dashboard or a chat.",
+        "For delivery reports, set BREVO_WEBHOOK_TOKEN on Render and create the Brevo webhook as described in docs/email-system.md (\"Setting up Brevo\").",
+        "Open Emails → Settings: Provider status should say Brevo. Press \"Send a test email to myself\".",
+        "To receive email in the Inbox through Brevo: add Brevo's two MX records for reply.janatardipak.com at Hostinger, create Brevo's inbound webhook, and set BREVO_INBOUND_ENABLED=true on Render (steps in docs/email-system.md, \"Receiving through Brevo\"). Then send yourself a test message to office@reply.janatardipak.com. Optionally set Settings → Reply-to address to that address so citizens' replies land in the Inbox.",
+        "To go back to Resend at any time, remove BREVO_API_KEY on Render.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "The site called Resend directly from the outbox (lib/email/resend.ts) and from the login code sender (lib/notify/email.ts). The owner asked to move all sending to Brevo. Brevo's transactional API (POST /v3/smtp/email, api-key header) documents no idempotency key, and its webhooks carry no signature or timestamp, so Resend's duplicate protection (Idempotency-Key on every retry) and its webhook verification (Svix HMAC) couldn't be carried over as they were.",
+      changes: [
+        {
+          type: "added",
+          text: "Provider selection (lib/email/transport.ts): BREVO_API_KEY → Brevo; otherwise RESEND_API_KEY → Resend (rollback); otherwise nothing is sent. No automatic switching between providers. Brevo client (lib/email/brevo.ts): 10 s timeout; only X- headers passed; 429 and never-connected errors are retryable; 5xx, timeouts and dropped connections are outcome-unknown; other 4xx are permanent; addresses in error text masked. Config: BREVO_API_KEY, BREVO_FROM_EMAIL (falls back to RESEND_FROM_EMAIL), BREVO_WEBHOOK_TOKEN (32+ characters).",
+          files: ["lib/email/transport.ts (new)", "lib/email/brevo.ts (new)", "lib/email/config.ts", "lib/email/resend.ts", "lib/email/runtime.ts", "tests/unit/email-brevo.test.ts (new)"],
+        },
+        {
+          type: "changed",
+          text: "Outbox duplicate safety for providers without idempotency: only fresh rows, or rows whose last error is marked as not accepted (RETRY_SAFE_PREFIX), are sent automatically. Unknown outcomes, stale claims and rows Resend attempted before the switch become failed with an explanation; only an administrator's Retry resends them. Receipts, notifications, reminders, New Message, Reply and the test email all go through this path. Caps unchanged.",
+          files: ["lib/email/outbox.ts", "app/admin/(protected)/emails/actions.ts", "lib/email/templates.ts", "tests/unit/email-outbox-brevo.test.ts (new)", "tests/unit/email-admin-brevo.test.ts (new)"],
+        },
+        {
+          type: "changed",
+          text: "Admin login code sent through the active provider (lib/notify/email.ts uses getTransport()), never queued. Fails closed on any provider error; production with no provider fails closed without printing the code. Logged errors name the provider and error type only, with the address masked and the code removed.",
+          files: ["lib/notify/email.ts", "lib/otp-login.ts", "tests/unit/otp-brevo.test.ts (new)"],
+        },
+        {
+          type: "added",
+          text: "/api/webhooks/brevo: 404 unless BREVO_WEBHOOK_TOKEN is set; the token is required (X-Webhook-Token, or Authorization: Bearer; constant-time) before the body is read; 256 KB limit; single or batched events (at most 500); forward-only status via the shared applyDeliveryUpdate(). request → sent, deferred/soft_bounce → delivery_delayed, delivered, hard_bounce/invalid_email → bounced, blocked → suppressed, spam → complained, error → failed; opens, clicks and unsubscribes ignored. Brevo ids contain \"@\", so its events can't touch Resend's messages. Nothing from the payload is logged.",
+          files: ["app/api/webhooks/brevo/route.ts (new)", "lib/email/brevo-webhook.ts (new)", "lib/email/inbound.ts", "tests/unit/email-brevo-webhook.test.ts (new)"],
+        },
+        {
+          type: "added",
+          text: "Receiving through Brevo's inbound parsing: /api/webhooks/brevo/inbound. 404 unless BREVO_WEBHOOK_TOKEN is set; token checked before the body is read; while BREVO_INBOUND_ENABLED isn't \"true\" mail is acknowledged and dropped; 5 MB limit; { items: [...] } with up to 50 items. Each item is validated (addresses, control characters out of names and subject, strict Message-ID, bodies capped at the existing limits, received_at = arrival time) and stored through the shared ingestReceived(): only mail for the site's domain or its subdomains, To plus envelope Recipients, once per Brevo Uuid (provider_email_id brevo_<uuid>, or a hash of the Message-ID), body stored as fetched (inline in the webhook, never downloaded). Attachments are metadata only and Brevo's download tokens are never stored. Receiving switches are separate: RESEND_INBOUND_ENABLED only governs Resend's email.received. No migration.",
+          files: [
+            "app/api/webhooks/brevo/inbound/route.ts (new)",
+            "lib/email/brevo-inbound.ts (new)",
+            "lib/email/inbound.ts",
+            "lib/email/config.ts",
+            "app/api/webhooks/resend/route.ts",
+            "tests/unit/helpers/memory-store.ts",
+            "tests/unit/email-brevo-inbound.test.ts (new)",
+          ],
+        },
+        {
+          type: "security",
+          text: "The Resend webhook's event lookup used the in operator, so an event named after a built-in object property (constructor, toString) counted as a delivery event. Only a correctly signed Resend request could send one. It now checks own keys only.",
+          files: ["lib/email/inbound.ts", "tests/unit/email-inbound.test.ts"],
+        },
+        {
+          type: "changed",
+          text: "Admin wording: \"Accepted for delivery\" replaces \"Accepted by Resend\"; Settings shows the active provider and the matching delivery-report setting; the test email result and each sent message name the provider (from the stored message id). Outbox explains Retry for unknown outcomes. The Inbox says which provider receives, explains Brevo's setup while receiving is off, and a received message without SPF/DKIM/DMARC results now shows \"Sender not verified\" instead of nothing.",
+          files: [
+            "app/admin/(protected)/emails/shared.tsx",
+            "app/admin/(protected)/emails/settings/page.tsx",
+            "app/admin/(protected)/emails/settings/TestEmailButton.tsx",
+            "app/admin/(protected)/emails/settings/EmailSettingsForm.tsx",
+            "app/admin/(protected)/emails/outbox/page.tsx",
+            "app/admin/(protected)/emails/sent/page.tsx",
+            "app/admin/(protected)/emails/new/page.tsx",
+            "app/admin/(protected)/emails/new/ComposeForm.tsx",
+            "app/admin/(protected)/emails/message/[id]/page.tsx",
+            "app/admin/(protected)/emails/[id]/ReplyForm.tsx",
+            "app/admin/(protected)/emails/page.tsx",
+            "app/admin/(protected)/emails/[id]/page.tsx",
+            "app/admin/(protected)/emails/[id]/MessageView.tsx",
+            "lib/email/settings.ts",
+            "lib/email/mailbox.ts",
+            "lib/email/complaint-emails.ts",
+            "app/(site)/complaints/actions.ts",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Docs: docs/email-system.md gains \"Email provider: Brevo\" (provider per email, duplicate safety, setup, webhook creation through Brevo's API with a custom token header, receiving through Brevo, rollback, retiring Resend). .env.example documents the four BREVO_* variables. No migration; no database change. The privacy notice still names Resend; wording that names Brevo awaits approval.",
+          files: ["docs/email-system.md", ".env.example", "tests/unit/reports.test.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.23.0",
     date: "2026-12-21",
     title: "Pages of their own for About Dipak and Notable People, and \"Read More\" links",

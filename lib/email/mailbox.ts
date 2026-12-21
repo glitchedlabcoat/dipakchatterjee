@@ -7,8 +7,9 @@
 //   Drafts   an administrator's composed message, saved but not sent
 //            (kind 'compose', status 'draft')
 //   Outbox   an administrator's own messages (compose, reply, test) that
-//            Resend hasn't accepted yet: queued, sending, failed, not sent
-//   Sent     the same kinds once Resend accepted them (sent_at is set),
+//            the email provider hasn't accepted yet: queued, sending,
+//            failed, not sent
+//   Sent     the same kinds once the provider accepted them (sent_at is set),
 //            whatever the delivery events said afterwards (delivered,
 //            bounced, ...)
 //   Trashed  anything with trashed_at set; restoring clears it, and
@@ -29,7 +30,7 @@ export type MailboxKind = (typeof MAILBOX_KINDS)[number];
 
 export const SYSTEM_KINDS = ["complaint_receipt", "office_notification", "reminder"] as const;
 
-/** Statuses of a mailbox message that Resend hasn't accepted (sent_at is null). */
+/** Statuses of a mailbox message the email provider hasn't accepted (sent_at is null). */
 export const OUTBOX_STATUSES = ["pending", "sending", "failed", "skipped"] as const;
 
 export const MAX_RECIPIENTS = 10;

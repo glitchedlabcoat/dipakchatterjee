@@ -11,7 +11,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
-import { getProviderStatus } from "@/lib/email/config";
+import { getProviderStatus, type ProviderStatus } from "@/lib/email/config";
 import { maskEmail } from "@/lib/email/address";
 import { SYSTEM_KINDS } from "@/lib/email/mailbox";
 import { settingsFromRow } from "@/lib/email/settings";
@@ -43,6 +43,17 @@ function StatusRow({ ok, label, detail }: { ok: boolean; label: string; detail: 
       </span>
     </li>
   );
+}
+
+// Who sends mail, in words. Keys are never shown, only whether they're set.
+function providerDetail(provider: ProviderStatus): string {
+  if (provider.provider === "brevo") {
+    return provider.resendKeyConfigured
+      ? "Brevo (BREVO_API_KEY is set, never shown here). RESEND_API_KEY is also still set, kept only for rollback."
+      : "Brevo (BREVO_API_KEY is set, never shown here)";
+  }
+  if (provider.provider === "resend") return "Resend, as a rollback: BREVO_API_KEY is not set on Render";
+  return "BREVO_API_KEY is not set on Render, so no email is sent";
 }
 
 export default async function EmailSettingsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
@@ -85,18 +96,14 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
       <div className="bg-white border border-line rounded-xl p-6 md:p-8 mb-6">
         <p className="text-sm font-semibold text-navy-900 mb-3">Provider status</p>
         <ul className="space-y-2">
-          <StatusRow
-            ok={provider.apiKeyConfigured}
-            label="Resend API key"
-            detail={provider.apiKeyConfigured ? "set on the server (never shown here)" : "RESEND_API_KEY is not set on Render"}
-          />
+          <StatusRow ok={provider.apiKeyConfigured} label="Email provider" detail={providerDetail(provider)} />
           <StatusRow
             ok={Boolean(provider.defaultSender)}
             label="Default sender"
             detail={
               provider.defaultSender
                 ? `${provider.defaultSender} (verified domain @${provider.verifiedDomain})`
-                : "RESEND_FROM_EMAIL is not set on Render"
+                : "BREVO_FROM_EMAIL is not set on Render"
             }
           />
           <StatusRow
@@ -110,15 +117,47 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
                   : `last ran ${formatWhen(settings.schedulerLastRunAt)}${schedulerHealthy ? "" : " (over 2 hours ago)"}`
             }
           />
-          <StatusRow
-            ok={provider.webhookConfigured}
-            label={provider.inboundEnabled ? "Delivery reports & inbox" : "Delivery reports"}
-            detail={
-              provider.webhookConfigured
-                ? `Resend webhook secret is set${provider.inboundEnabled ? "" : " (receiving is turned off)"}`
-                : `RESEND_WEBHOOK_SECRET is not set, so delivery confirmations${provider.inboundEnabled ? " and received mail" : ""} don't arrive`
-            }
-          />
+          {provider.provider === "brevo" ? (
+            <>
+              <StatusRow
+                ok={provider.brevoWebhookConfigured}
+                label="Delivery reports"
+                detail={
+                  provider.brevoWebhookConfigured
+                    ? "Brevo webhook token is set"
+                    : "BREVO_WEBHOOK_TOKEN is not set (or is under 32 characters), so delivery confirmations don't arrive"
+                }
+              />
+              {provider.inboundProvider === "brevo" && (
+                <StatusRow
+                  ok={provider.brevoWebhookConfigured}
+                  label="Inbox (received through Brevo)"
+                  detail={
+                    provider.brevoWebhookConfigured
+                      ? "receiving is on; the Brevo webhook token is set"
+                      : "BREVO_WEBHOOK_TOKEN is not set, so received mail doesn't arrive"
+                  }
+                />
+              )}
+              {provider.inboundProvider === "resend" && (
+                <StatusRow
+                  ok={provider.webhookConfigured}
+                  label="Inbox (received through Resend)"
+                  detail={provider.webhookConfigured ? "Resend webhook secret is set" : "RESEND_WEBHOOK_SECRET is not set, so received mail doesn't arrive"}
+                />
+              )}
+            </>
+          ) : (
+            <StatusRow
+              ok={provider.webhookConfigured}
+              label={provider.inboundProvider === "resend" ? "Delivery reports & inbox" : "Delivery reports"}
+              detail={
+                provider.webhookConfigured
+                  ? `Resend webhook secret is set${provider.inboundProvider === "resend" ? "" : " (receiving is turned off)"}`
+                  : `RESEND_WEBHOOK_SECRET is not set, so delivery confirmations${provider.inboundProvider === "resend" ? " and received mail" : ""} don't arrive`
+              }
+            />
+          )}
         </ul>
         {provider.apiKeyConfigured && provider.defaultSender && !missing && (
           <div className="mt-5 pt-5 border-t border-line">

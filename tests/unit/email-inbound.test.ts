@@ -162,6 +162,17 @@ test("delivery events move status forward only, and ignore unknown ids", async (
   assert.equal(await applyDeliveryEvent(store, "email.opened", data, null), "ignored");
 });
 
+test("event types named after built-in object properties are not delivery events", async () => {
+  const store = new MemoryStore();
+  const { id } = await store.insertMessage({ kind: "test", dedupeKey: "t2", toAddresses: ["a@example.com"] });
+  // A message put back in the queue by Retry keeps its earlier provider id.
+  await store.updateMessage(id, { status: "pending", provider_message_id: "re_2" });
+  for (const type of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(await applyDeliveryEvent(store, type, { email_id: "re_2" }, null), "ignored", type);
+  }
+  assert.equal(store.messages.get(id)!.status, "pending");
+});
+
 test("sanitizer removes scripts, handlers, forms, frames, CSS urls and remote images", () => {
   const dirty = `
     <script>alert(1)</script><style>body{background:url(https://t.example/p.gif)}</style>

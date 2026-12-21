@@ -154,7 +154,7 @@ const STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
   pending: "Queued",
   sending: "Sending",
-  sent: "Accepted by Resend",
+  sent: "Accepted for delivery",
   delivered: "Delivered",
   delivery_delayed: "Delayed",
   bounced: "Bounced",

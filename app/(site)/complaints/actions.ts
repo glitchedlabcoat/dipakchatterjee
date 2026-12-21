@@ -11,7 +11,7 @@
 // Email (optional): once the complaint is saved, queueComplaintEmails()
 // records the office notification and, if the citizen gave an address,
 // their receipt; both are sent right after the response via after(), and
-// retried by the scheduled dispatch if Resend fails. Nothing on the email
+// retried by the scheduled dispatch if the email provider fails. Nothing on the email
 // side can fail or roll back the submission.
 
 "use server";
