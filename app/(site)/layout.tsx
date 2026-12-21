@@ -39,6 +39,8 @@ import type { Metadata } from "next";
 import { createPublicClient } from "@/utils/supabase/public";
 import { PUBLIC_CACHE_TAG, PUBLIC_REVALIDATE_SECONDS, createTrackedCache } from "@/lib/cache";
 import { getSiteSettings } from "@/lib/queries/settings";
+import { getHomepageAnchorPlan } from "@/lib/queries/homepage";
+import { publicLinks, resolveNavLinks } from "@/lib/site-links";
 import type { FooterBlockWithLinks, HeaderAction, NavLink, SiteSettings, SocialLink } from "@/types/domain";
 import { darken } from "@/lib/color";
 import { SITE_URL } from "@/lib/site-url";
@@ -73,11 +75,12 @@ const getSiteChrome = cache(
             .order("display_order", { ascending: true })
             .order("display_order", { foreignTable: "footer_links", ascending: true }),
           supabase.from("social_links").select("*").order("display_order", { ascending: true }),
-          // Visibility is filtered client-side in SiteHeader (`!== false`),
+          // Visibility is filtered in SiteLayout below (lib/site-links.ts),
           // not with `.eq("is_visible", true)` here: that keeps this query
-          // resilient if the is_visible column/nav_links table itself isn't
-          // live yet on this database (a plain `select("*")` degrades to
-          // omitting the column rather than erroring on an unknown one).
+          // resilient if the is_visible column isn't live yet on this
+          // database (a plain `select("*")` degrades to omitting the column
+          // rather than erroring on an unknown one). `data` is null only if
+          // the query itself fails, which is what triggers the fallback menu.
           supabase.from("nav_links").select("*").order("display_order", { ascending: true }),
           supabase.from("header_actions").select("*").order("display_order", { ascending: true }),
         ]);
@@ -157,10 +160,23 @@ function buildJsonLd(siteTitle: string, description: string, searchTags: string[
 }
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const [settings, { footerBlocks, socialLinks, navLinks, headerActions }] = await Promise.all([
+  const [settings, { footerBlocks, socialLinks, navLinks, headerActions }, anchorPlan] = await Promise.all([
     getSiteSettings(),
     getSiteChrome(),
+    getHomepageAnchorPlan(),
   ]);
+
+  // Every admin-managed link is filtered here, on the server: hidden rows
+  // and links to a homepage section that isn't on the page right now
+  // (hidden, unpublished or deleted) are never rendered, and never sent to
+  // the browser either. See lib/site-links.ts.
+  const { liveIds } = anchorPlan;
+  const visibleNavLinks = resolveNavLinks(navLinks as NavLink[] | null, liveIds);
+  const visibleActions = publicLinks((headerActions as HeaderAction[]) ?? [], liveIds);
+  const visibleFooterBlocks = ((footerBlocks as FooterBlockWithLinks[]) ?? []).map((block) => ({
+    ...block,
+    footer_links: publicLinks(block.footer_links ?? [], liveIds),
+  }));
 
   const s = settings as Pick<
     SiteSettings,
@@ -212,8 +228,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         avatarUrl={s?.avatar_url}
         name={s?.header_name}
         subtitle={s?.header_subtitle}
-        navLinks={(navLinks as NavLink[]) ?? []}
-        actions={(headerActions as HeaderAction[]) ?? []}
+        navLinks={visibleNavLinks}
+        actions={visibleActions}
       />
       {children}
       <SiteFooter
@@ -221,7 +237,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         copyrightName={s?.footer_copyright_name}
         note={s?.footer_note}
         contactEmail={s?.office_email}
-        blocks={(footerBlocks as FooterBlockWithLinks[]) ?? []}
+        blocks={visibleFooterBlocks}
         socialLinks={(socialLinks as SocialLink[]) ?? []}
       />
     </div>

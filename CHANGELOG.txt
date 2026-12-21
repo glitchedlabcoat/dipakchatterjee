@@ -8,6 +8,54 @@ rewritten.
 
 --------------------
 
+[v1.22.0] - 2026-12-21
+
+Menu, header, footer and hero links now follow the homepage: a link
+to a section that isn't showing is left out of the page. "About"
+lands on the hero, and the posts section's name and heading ("Record
+of Service") are editable. Three reports on the Changelogs tab cover
+the investigation, the changes and the admin steps.
+
+* Added: homepage anchor plan (lib/site-links.ts). Every homepage
+  anchor id comes from homepage_layout plus the published features
+  and phases: hero "about" (unless a published About feature owns
+  it), first gallery "public-life", later galleries and stats/custom
+  sections feature-<id>, phases phase-<id>, posts feed "works" while
+  shown, footer "contact".
+* Added: editable posts section name and heading (Settings ->
+  Sections -> "Posts section & archive"). The name is the label above
+  the heading and the /notable-works title; the heading is the
+  homepage h2 and the archive h1. Blank keeps the original copy.
+  Migration 20261221000000_works_section_labels.sql adds nullable
+  site_settings.works_title and works_heading.
+* Added: link destinations in the admin. The nav link, header action,
+  footer quick link and CTA button editors offer the current
+  destinations (a datalist; free text still allowed) and flag a link
+  the site is hiding.
+* Added: three reports for this work, linked from the v1.22.0 entry.
+* Changed: nav links, header actions and footer quick links are
+  filtered on the server (CTA buttons on the homepage). A link is
+  dropped when it is empty or a homepage fragment whose id isn't
+  rendered. A bare #id becomes /#id.
+* Changed: hidden rows are no longer sent to the browser. The fallback
+  menu is used only when the nav_links query fails.
+* Changed: the homepage sections query moved to lib/queries/homepage.ts
+  (same key and tags). scroll-padding-top lands anchors below the
+  sticky header. /notable-works uses generateMetadata for its title;
+  the canonical is unchanged.
+* Fixed: "About" (/#about) pointed at no element; it now lands on the
+  hero. A second gallery would have duplicated id="public-life".
+  Hiding or removing a section left dead links behind.
+* Security: no change to authentication, the proxy.ts gate, RLS, CSP
+  or rate limits. npm test 144 (16 new). next build passes. The built
+  site was checked against a stand-in Supabase (never production) as
+  Googlebot: no duplicate ids or dead fragment links, and links to a
+  hidden section, plus hidden rows, absent from the HTML and page
+  data. Not checked: the signed-in admin screens (compiler only).
+  next 16.4.2 still carries the advisory noted in v1.21.0.
+
+--------------------
+
 [v1.21.0] - 2026-12-18
 
 The SEO audit of 2026-12-18 published in the dashboard: its six

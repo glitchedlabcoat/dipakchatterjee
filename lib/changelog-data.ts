@@ -48,6 +48,90 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.22.0",
+    date: "2026-12-21",
+    title: "Menu links that follow the homepage, and an editable Record of Service heading",
+    simple: {
+      summary: [
+        "The \"About\" link in the menu and the footer used to do nothing: it pointed at a part of the homepage that didn't exist. It now goes to the top of the homepage, where the photo, the \"About Dipak\" heading and the bio are.",
+        "Links now follow the homepage by themselves. If a section is hidden, unpublished or deleted, every link to it (in the menu, the header buttons, the footer and the hero buttons) disappears from the website, and it comes back when the section does. In the dashboard, such a link says \"Not shown on the site right now\" so nothing vanishes without an explanation.",
+        "The heading of the posts section (\"A record of service, community work, and public action.\") can now be changed in the dashboard, along with a short name such as \"Record of Service\". The name is also the title of the full archive page in browser tabs and in Google.",
+        "Every link editor now offers a list of places to link to, so nobody needs to know the website's internal addresses. The details are in the three reports under Reports below.",
+      ],
+      tutorial: [
+        "Settings → Sections → Posts section & archive: set the Section name to \"Record of Service\" and press Save. Change the heading too if you like; a blank field keeps the original wording.",
+        "Settings → Header → Navigation Links: rename \"About\" to \"About Dipak\" (leave its destination as it is), rename \"Public Life\" to \"Notable People\", and rename \"Notable Works\" to \"Record of Service\", then click its destination and pick \"Page: Record of Service (full archive)\".",
+        "Settings → General → Footer builder → Quick Links: make the same three changes.",
+        "If the Posts section & archive card says it needs a database update, ask the developer: the setting is ready but the database change hasn't been applied yet.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "Menu, header-button, footer and hero links were free-text URLs with no connection to the homepage sections they target. Hiding or removing a section left dead /#fragment links behind; the nav's /#about matched no element (an \"about\" id only rendered for an About-type feature, which the admin can't create); every Image Gallery rendered id=\"public-life\"; a hard-coded fallback menu reappeared whenever no nav link was visible; and the posts-feed heading and archive title were string literals.",
+      changes: [
+        {
+          type: "added",
+          text: "lib/site-links.ts: planHomepageAnchors() derives every homepage anchor id from homepage_layout plus the published features/phases (hero \"about\" unless a published About feature owns it; first gallery \"public-life\", later ones feature-<id>; stats/custom feature-<id>; phases phase-<id>; posts feed \"works\" while shown; footer \"contact\"). isLiveHref()/publicLinks() drop empty links and /#id, #id or https://janatardipak.com/#id links whose id isn't rendered; bare #id is normalized to /#id. resolveNavLinks() sends only id/label/url to the browser and uses the fallback menu only when the nav_links query fails.",
+          files: ["lib/site-links.ts (new)", "tests/unit/site-links.test.ts (new)"],
+        },
+        {
+          type: "changed",
+          text: "Public site: the layout filters nav links, header actions and footer quick links server-side, and the homepage filters CTA buttons, with the same per-request anchor plan; hidden rows are no longer serialized into the RSC payload. The hero is wrapped in the planned id, sections take their id from the plan, and html scroll-padding-top (4rem, 5rem from md) lands anchors below the sticky header. The cached homepage sections query moved to lib/queries/homepage.ts (same key and tags) so the layout and homepage share it.",
+          files: [
+            "app/(site)/layout.tsx",
+            "app/(site)/page.tsx",
+            "lib/queries/homepage.ts (new)",
+            "components/site/SiteHeader.tsx",
+            "components/features/FeatureSection.tsx",
+            "app/globals.css",
+          ],
+        },
+        {
+          type: "added",
+          text: "Admin-editable posts section name and heading: site_settings.works_title / works_heading (nullable, additive migration), Settings → Sections → \"Posts section & archive\" (updateWorksLabels: trimmed, 80/200 chars, blank = NULL, activity log, TAG_SETTINGS refresh, a plain message if the migration is missing). The name renders as a label above the heading and as the /notable-works <title> (generateMetadata); the heading as the homepage <h2> and archive <h1>. Unset keeps the original copy, and reads use select(\"*\") so the site runs unchanged before the migration.",
+          files: [
+            "supabase/migrations/20261221000000_works_section_labels.sql (new)",
+            "lib/works-labels.ts (new)",
+            "tests/unit/works-labels.test.ts (new)",
+            "app/admin/(protected)/settings/WorksLabelsForm.tsx (new)",
+            "app/admin/(protected)/settings/actions.ts",
+            "app/(site)/notable-works/page.tsx",
+            "components/posts/PostsFeed.tsx",
+            "types/database.types.ts",
+          ],
+        },
+        {
+          type: "added",
+          text: "Link editors (nav links, header actions, footer quick links, CTA buttons) offer the current destinations in a <datalist> (published homepage sections, the archive, /complaints, /privacy; free text still allowed) and flag a link the site is hiding. The settings page fetches published features/phases (id, type, title, order) on the General, Header and Hero tabs to build them.",
+          files: [
+            "components/admin/LinkTargets.tsx (new)",
+            "app/admin/(protected)/settings/page.tsx",
+            "app/admin/(protected)/settings/NavLinksManager.tsx",
+            "app/admin/(protected)/settings/HeaderNavigationManager.tsx",
+            "app/admin/(protected)/settings/HeaderActionsManager.tsx",
+            "app/admin/(protected)/settings/FooterBlocksManager.tsx",
+            "app/admin/(protected)/settings/CtaButtonsManager.tsx",
+          ],
+        },
+        {
+          type: "added",
+          text: "Three reports for this work (summary and admin steps, investigation, technical changes and verification), listed under Reports below.",
+          files: [
+            "lib/reports/documents/navigation-sections-2026-12-21.ts (new)",
+            "lib/reports/registry.ts",
+            "lib/reports/content.ts",
+            "tests/unit/reports.test.ts",
+          ],
+        },
+        {
+          type: "security",
+          text: "No change to authentication, the proxy.ts admin gate, RLS, CSP or rate limits. The new admin action uses requireAdmin() like every settings action, and the extra admin queries read published rows only. Tests: npm test 144 (16 new). next build passes. The built site served against a stand-in Supabase (never production), fetched as Googlebot: today's content renders ids main/about/public-life/works/contact with no duplicates and no dead fragment links; with the posts feed hidden, a hidden nav row and a second gallery, every /#works link is gone, the hidden row is absent from the HTML and RSC payload, the second gallery gets feature-<id>, and the archive title and heading follow the settings. Not checked: the signed-in admin screens (compiler only). next 16.4.2 still carries the advisory noted in v1.21.0; the upgrade is a separate change.",
+        },
+      ],
+    },
+    reports: reportLinksFor("navigation-sections-2026-12-21"),
+  },
+  {
     version: "v1.21.0",
     date: "2026-12-18",
     title: "SEO audit: six reports you can read here",

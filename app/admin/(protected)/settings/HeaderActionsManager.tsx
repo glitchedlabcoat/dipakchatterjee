@@ -46,15 +46,20 @@ import {
   updateHeaderAction,
 } from "./header-actions";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { LinkTargetOptions, LinkTargetWarning } from "@/components/admin/LinkTargets";
+import type { LinkTargets } from "@/lib/site-links";
 
 const ICON_OPTIONS = Object.keys(HEADER_ACTION_ICON_LABELS) as HeaderActionIcon[];
 const STYLE_OPTIONS = Object.keys(HEADER_ACTION_STYLE_LABELS) as HeaderActionStyle[];
 
 export default function HeaderActionsManager({
   actions,
+  targets,
   themePrimary = "#C1832B",
 }: {
   actions: HeaderAction[];
+  /** Where a link can point right now (picker options + live homepage anchors). */
+  targets: LinkTargets;
   /** Site's default theme color (Settings -> Color & theme) — shown as the color picker's starting swatch until an action gets its own override. */
   themePrimary?: string;
 }) {
@@ -132,6 +137,7 @@ export default function HeaderActionsManager({
           Add action
         </button>
       </div>
+      <LinkTargetOptions id="header-action-targets" targets={targets} />
       <p className="text-xs text-ink-400 mb-5">
         Buttons and links shown in the header, alongside &ldquo;Submit a Complaint&rdquo;. Leave
         the label blank on an icon action for an icon-only button (e.g. &ldquo;Follow on
@@ -163,6 +169,7 @@ export default function HeaderActionsManager({
                 <SortableActionRow
                   key={action.id}
                   action={action}
+                  targets={targets}
                   disabled={isPending}
                   themePrimary={themePrimary}
                   onDelete={() => handleDelete(action.id)}
@@ -180,6 +187,7 @@ export default function HeaderActionsManager({
 
 function SortableActionRow({
   action,
+  targets,
   disabled,
   themePrimary,
   onDelete,
@@ -187,6 +195,7 @@ function SortableActionRow({
   onError,
 }: {
   action: HeaderAction;
+  targets: LinkTargets;
   disabled: boolean;
   themePrimary: string;
   onDelete: () => void;
@@ -264,7 +273,9 @@ function SortableActionRow({
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onBlur={() => url !== action.url && save({ url })}
-          placeholder="https:// or /path"
+          list="header-action-targets"
+          aria-label="Destination"
+          placeholder="Pick a destination, or type a URL"
           className="flex-[2] min-w-[160px] rounded border border-line bg-white px-2.5 py-1.5 text-xs text-ink-600 focus:border-saffron focus:outline-none"
         />
 
@@ -364,6 +375,7 @@ function SortableActionRow({
           </button>
         )}
       </div>
+      {action.is_visible !== false && <LinkTargetWarning url={url} targets={targets} className="mt-2 pl-7" />}
     </li>
   );
 }

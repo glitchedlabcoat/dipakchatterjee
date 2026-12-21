@@ -7,6 +7,7 @@ import { logDashboardActivity } from "@/lib/activity-log";
 import { TAG_SETTINGS, revalidatePublicPages, revalidatePublicTag } from "@/lib/cache";
 import { deleteStoredMedia } from "@/lib/storage-delete";
 import { SITE_BUCKET } from "@/types/domain";
+import { WORKS_HEADING_MAX, WORKS_TITLE_MAX } from "@/lib/works-labels";
 
 // Every `site_settings` mutation below revalidates just TAG_SETTINGS
 // rather than the whole public cache (revalidatePublicPages()) — see
@@ -132,6 +133,43 @@ export async function updateNotableWorksLimit(value: number) {
     action: "UPDATE_SETTINGS",
     entityType: "settings",
     details: `Set homepage display limit to ${clamped}`,
+  });
+
+  revalidatePath("/admin/settings");
+  revalidateSettings();
+}
+
+export type WorksLabelsInput = {
+  works_title: string;
+  works_heading: string;
+};
+
+// Name and heading of the homepage posts section and its /notable-works
+// archive (lib/works-labels.ts). Blank saves NULL, which restores the
+// original copy.
+export async function updateWorksLabels(input: WorksLabelsInput) {
+  const { supabase, user } = await requireAdmin();
+
+  const title = input.works_title.trim().slice(0, WORKS_TITLE_MAX);
+  const heading = input.works_heading.trim().slice(0, WORKS_HEADING_MAX);
+
+  const { error } = await supabase
+    .from("site_settings")
+    .update({ works_title: title || null, works_heading: heading || null, updated_at: new Date().toISOString() })
+    .eq("id", "default");
+
+  if (error) {
+    // The columns arrive with supabase/migrations/20261221000000_works_section_labels.sql.
+    if (/works_(title|heading)/.test(error.message)) {
+      throw new Error("This setting needs a database update that hasn't been applied yet. Ask the developer to apply it.");
+    }
+    throw new Error(error.message);
+  }
+
+  await logDashboardActivity(supabase, user, {
+    action: "UPDATE_SETTINGS",
+    entityType: "settings",
+    details: `Set posts section name to "${title || "(default)"}" and heading to "${heading || "(default)"}"`,
   });
 
   revalidatePath("/admin/settings");

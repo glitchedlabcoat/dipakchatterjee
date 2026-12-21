@@ -8,16 +8,19 @@
 // feature (the header) from an editor's point of view.
 
 import type { HeaderAction, NavLink } from "@/types/domain";
+import type { LinkTargets } from "@/lib/site-links";
 import NavLinksManager from "./NavLinksManager";
 import HeaderActionsManager from "./HeaderActionsManager";
 
 export default function HeaderNavigationManager({
   navLinks,
   headerActions,
+  targets,
   themePrimary,
 }: {
   navLinks: NavLink[];
   headerActions: HeaderAction[];
+  targets: LinkTargets;
   themePrimary: string;
 }) {
   return (
@@ -32,14 +35,14 @@ export default function HeaderNavigationManager({
         <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-3">
           Section A &mdash; Navigation Links
         </p>
-        <NavLinksManager links={navLinks} />
+        <NavLinksManager links={navLinks} targets={targets} />
       </div>
 
       <div className="mt-8 pt-8 border-t border-line">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-400 mb-3">
           Section B &mdash; Header Actions &amp; Buttons
         </p>
-        <HeaderActionsManager actions={headerActions} themePrimary={themePrimary} />
+        <HeaderActionsManager actions={headerActions} targets={targets} themePrimary={themePrimary} />
       </div>
     </div>
   );

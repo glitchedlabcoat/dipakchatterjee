@@ -34,6 +34,33 @@ export interface ReportLinkItem {
 
 export const REPORT_SETS: ReportSet[] = [
   {
+    slug: "navigation-sections-2026-12-21",
+    title: "Navigation and homepage sections",
+    date: "2026-12-21",
+    docs: [
+      {
+        slug: "summary",
+        file: "SUMMARY.md",
+        title: "Summary and admin steps",
+        description:
+          "What changed for visitors, search engines and admins, and the few settings to change after the release. Start here.",
+      },
+      {
+        slug: "investigation",
+        file: "INVESTIGATION.md",
+        title: "Investigation",
+        description:
+          "How sections and links reached the public site before this change, what was wrong with them, and how it was checked.",
+      },
+      {
+        slug: "technical-changes",
+        file: "TECHNICAL-CHANGES.md",
+        title: "Technical changes and verification",
+        description: "The rules behind the change, every file and database change, and how it was tested.",
+      },
+    ],
+  },
+  {
     slug: "seo-audit-2026-12-18",
     title: "SEO audit",
     date: "2026-12-18",

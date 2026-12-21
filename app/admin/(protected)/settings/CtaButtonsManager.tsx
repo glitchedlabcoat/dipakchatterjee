@@ -23,13 +23,18 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Plus, RotateCcw, Trash2 } from "lucide-react";
 import DndListSkeleton from "@/components/admin/DndListSkeleton";
 import type { CtaButton } from "@/types/domain";
+import { LinkTargetOptions, LinkTargetWarning } from "@/components/admin/LinkTargets";
+import type { LinkTargets } from "@/lib/site-links";
 import { createCtaButton, deleteCtaButton, reorderCtaButtons, updateCtaButton } from "./actions";
 
 export default function CtaButtonsManager({
   buttons,
+  targets,
   themePrimary,
 }: {
   buttons: CtaButton[];
+  /** Where a button can point right now (picker options + live homepage anchors). */
+  targets: LinkTargets;
   themePrimary: string;
 }) {
   const [items, setItems] = useState(buttons);
@@ -107,8 +112,10 @@ export default function CtaButtonsManager({
         </button>
       </div>
       <p className="text-xs text-ink-400 mb-5">
-        Shown in the hero, in order. Each defaults to Main Theme Color unless overridden.
+        Shown in the hero, in order. Each defaults to Main Theme Color unless overridden. A button to
+        a homepage section that isn&rsquo;t showing is hidden on the site automatically.
       </p>
+      <LinkTargetOptions id="cta-button-targets" targets={targets} />
 
       {error && (
         <p className="text-xs text-rust mb-3" role="alert">
@@ -130,6 +137,7 @@ export default function CtaButtonsManager({
                 <SortableCtaRow
                   key={btn.id}
                   button={btn}
+                  targets={targets}
                   themePrimary={themePrimary}
                   disabled={isPending}
                   onDelete={() => handleDelete(btn.id)}
@@ -146,12 +154,14 @@ export default function CtaButtonsManager({
 
 function SortableCtaRow({
   button,
+  targets,
   themePrimary,
   disabled,
   onDelete,
   onUpdated,
 }: {
   button: CtaButton;
+  targets: LinkTargets;
   themePrimary: string;
   disabled: boolean;
   onDelete: () => void;
@@ -202,7 +212,9 @@ function SortableCtaRow({
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onBlur={() => url !== button.url && save({ url })}
-        placeholder="https:// or #anchor"
+        list="cta-button-targets"
+        aria-label="Destination"
+        placeholder="Pick a destination, or type a URL"
         className="flex-[2] min-w-[160px] rounded border border-line bg-white px-2.5 py-1.5 text-xs text-ink-600 focus:border-saffron focus:outline-none"
       />
 
@@ -236,6 +248,8 @@ function SortableCtaRow({
       >
         <Trash2 className="w-4 h-4" />
       </button>
+
+      <LinkTargetWarning url={url} targets={targets} className="basis-full pl-7" />
     </li>
   );
 }

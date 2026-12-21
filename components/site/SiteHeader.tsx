@@ -10,8 +10,10 @@
 // nav links have a label, a URL, and a visibility toggle; actions
 // additionally have an icon, a style (solid/outline/text-link), a
 // left/right position, and optional background/text color overrides.
-// Both are filtered to only their visible rows here, so a hidden one
-// disappears from the header without needing to be deleted. Nav links
+// Both arrive already filtered by app/(site)/layout.tsx (lib/site-links.ts):
+// only visible rows, and never a link to a homepage section that isn't on
+// the page right now, so a hidden link or removed section disappears from
+// the header without anyone editing code. Nav links
 // and most actions are desktop-inline / mobile-drawer-only (`lg:flex`
 // vs `lg:hidden`), except the action whose url is "/complaints"
 // ("Submit a Complaint") — that one stays pinned next to the hamburger
@@ -25,19 +27,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 import SocialIcon from "@/components/SocialIcon";
-import { HEADER_ACTION_ICON_LABELS, type HeaderAction, type NavLink } from "@/types/domain";
-
-// Safety net, not the primary data source: only rendered if the
-// dashboard-managed nav_links table comes back empty (e.g. its
-// migration hasn't reached this database yet, or every row was
-// deleted) — root-relative so these work identically whether clicked
-// from the homepage or any other page, same as a real nav_links row.
-const FALLBACK_NAV_LINKS: Pick<NavLink, "id" | "label" | "url" | "is_visible">[] = [
-  { id: "fallback-about", label: "About", url: "/#about", is_visible: true },
-  { id: "fallback-public-life", label: "Public Life", url: "/#public-life", is_visible: true },
-  { id: "fallback-works", label: "Notable Works", url: "/#works", is_visible: true },
-  { id: "fallback-contact", label: "Contact", url: "/#contact", is_visible: true },
-];
+import { HEADER_ACTION_ICON_LABELS, type HeaderAction } from "@/types/domain";
+import type { PublicNavLink } from "@/lib/site-links";
 
 const DEFAULT_NAME = "Dipak Chatterjee";
 const DEFAULT_SUBTITLE = "Social Worker · Educationist";
@@ -97,17 +88,13 @@ export default function SiteHeader({
   avatarUrl?: string | null;
   name?: string | null;
   subtitle?: string | null;
-  navLinks?: NavLink[];
+  navLinks?: PublicNavLink[];
   actions?: HeaderAction[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = usePathname();
-  // `!== false` (not `=== true`) so a row is treated as visible when
-  // is_visible comes back `undefined` — the shape a plain `select("*")`
-  // returns if that column's migration hasn't reached this database yet.
-  const visibleNavLinksFromDb = navLinks.filter((l) => l.is_visible !== false);
-  const visibleNavLinks = visibleNavLinksFromDb.length > 0 ? visibleNavLinksFromDb : FALLBACK_NAV_LINKS;
-  const visibleActions = actions.filter((a) => a.is_visible !== false);
+  const visibleNavLinks = navLinks;
+  const visibleActions = actions;
   const leftActions = visibleActions.filter((a) => a.position === "left");
   const rightActions = visibleActions.filter((a) => a.position === "right");
   // "/complaints" is this site's one fixed system route (not admin-

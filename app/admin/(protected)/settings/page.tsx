@@ -7,10 +7,12 @@ import { createClient } from "@/utils/supabase/server";
 import { getAuthedUser, getViewerProfile } from "@/lib/admin-auth";
 import type {
   CtaButton,
+  Feature,
   FooterBlockWithLinks,
   HeaderAction,
   NavLink,
   Organization,
+  Phase,
   SiteSettings,
   SocialLink,
 } from "@/types/domain";
@@ -20,6 +22,9 @@ import ThemeColorForm from "./ThemeColorForm";
 import BrandingTextForm from "./BrandingTextForm";
 import SeoSnippetForm from "./SeoSnippetForm";
 import NotableWorksLimitControl from "./NotableWorksLimitControl";
+import WorksLabelsForm from "./WorksLabelsForm";
+import { planHomepageAnchors, siteDestinations, type LinkTargets } from "@/lib/site-links";
+import { worksLabels } from "@/lib/works-labels";
 import SettingsTabs from "./SettingsTabs";
 import { SETTINGS_TABS, DEFAULT_SETTINGS_TAB, isSettingsTabId } from "@/lib/settings-nav";
 import type { Profile } from "@/types/domain";
@@ -122,7 +127,21 @@ export default async function SettingsPage({
   // real, wasted Supabase round trips on every single settings page view.
   const EMPTY = Promise.resolve({ data: [] });
 
-  let settings, organizations, ctaButtons, footerBlocks, socialLinks, navLinks, headerActions, profiles;
+  // The tabs that edit links (footer quick links, header nav/actions,
+  // hero buttons) also need the published homepage sections, to offer
+  // them as destinations and to flag a link the public site is hiding.
+  const needsLinkTargets = activeTab === "general" || activeTab === "header" || activeTab === "hero";
+
+  let settings,
+    organizations,
+    ctaButtons,
+    footerBlocks,
+    socialLinks,
+    navLinks,
+    headerActions,
+    profiles,
+    publishedFeatures,
+    publishedPhases;
 
   try {
     [
@@ -134,6 +153,8 @@ export default async function SettingsPage({
       { data: navLinks },
       { data: headerActions },
       { data: profiles },
+      { data: publishedFeatures },
+      { data: publishedPhases },
     ] = await Promise.all([
       supabase.from("site_settings").select("*").eq("id", "default").single(),
       activeTab === "media"
@@ -159,6 +180,22 @@ export default async function SettingsPage({
         ? supabase.from("header_actions").select("*").order("display_order", { ascending: true })
         : EMPTY,
       activeTab === "users" ? supabase.from("profiles").select("*").order("created_at", { ascending: true }) : EMPTY,
+      needsLinkTargets
+        ? supabase
+            .from("features")
+            .select("id, type, title, display_order")
+            .eq("is_published", true)
+            .order("display_order", { ascending: true })
+            .limit(200)
+        : EMPTY,
+      needsLinkTargets
+        ? supabase
+            .from("phases")
+            .select("id, title, sort_order")
+            .eq("is_published", true)
+            .order("sort_order", { ascending: true })
+            .limit(200)
+        : EMPTY,
     ]);
   } catch (err) {
     console.error("[SettingsPage] settings data load failed:", err);
@@ -173,6 +210,22 @@ export default async function SettingsPage({
   const s = settings as SiteSettings | null;
   const themePrimary = s?.theme_primary_color || "#C1832B";
   const themeSecondary = s?.theme_secondary_color || "#151F33";
+  const works = worksLabels(s);
+
+  // Same plan the public layout uses (lib/site-links.ts), built from the
+  // published rows only, so the picker and the warnings match the site.
+  const anchorPlan = planHomepageAnchors({
+    storedOrder: s?.homepage_layout,
+    features: (publishedFeatures as Pick<Feature, "id" | "type" | "title" | "display_order">[] | null) ?? [],
+    phases: (publishedPhases as Pick<Phase, "id" | "title" | "sort_order">[] | null) ?? [],
+    showPostsFeed: s?.show_posts_feed_section !== false,
+    heroLabel: s?.hero_headline?.trim() ? `${s.hero_headline.trim()} (hero)` : "Hero",
+    postsLabel: works.title,
+  });
+  const linkTargets: LinkTargets = {
+    destinations: siteDestinations(anchorPlan, works.title),
+    liveIds: [...anchorPlan.liveIds],
+  };
 
   return (
     <div className="max-w-2xl">
@@ -190,13 +243,14 @@ export default async function SettingsPage({
               searchTags={s?.search_tags ?? []}
             />
             <BrandingTextForm settings={s} />
-            <FooterBlocksManager blocks={(footerBlocks as FooterBlockWithLinks[]) ?? []} />
+            <FooterBlocksManager blocks={(footerBlocks as FooterBlockWithLinks[]) ?? []} targets={linkTargets} />
             <SocialLinksManager links={(socialLinks as SocialLink[]) ?? []} />
             <ThemeColorForm primaryColor={themePrimary} secondaryColor={themeSecondary} />
           </>
         }
         sections={
           <>
+            <WorksLabelsForm title={s?.works_title ?? ""} heading={s?.works_heading ?? ""} />
             <NotableWorksLimitControl limit={s?.notable_works_limit ?? 6} />
             <div className="bg-white border border-line rounded-xl p-6 md:p-8">
               <p className="text-sm font-semibold text-navy-900 mb-1">Homepage Arrangement</p>
@@ -219,13 +273,14 @@ export default async function SettingsPage({
           <HeaderNavigationManager
             navLinks={(navLinks as NavLink[]) ?? []}
             headerActions={(headerActions as HeaderAction[]) ?? []}
+            targets={linkTargets}
             themePrimary={themePrimary}
           />
         }
         hero={
           <>
             <LandingForm settings={s} />
-            <CtaButtonsManager buttons={(ctaButtons as CtaButton[]) ?? []} themePrimary={themePrimary} />
+            <CtaButtonsManager buttons={(ctaButtons as CtaButton[]) ?? []} targets={linkTargets} themePrimary={themePrimary} />
           </>
         }
         media={

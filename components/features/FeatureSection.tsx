@@ -4,6 +4,12 @@
 // styled after the corresponding section in the original static
 // index.html (About, Public Life, Notable Works were separate hand-built
 // sections there — here they're one component branching on type).
+//
+// The section's id comes from the caller (lib/site-links.ts's
+// planHomepageAnchors), not from its type, so two sections of the same
+// type never share an id: the first gallery on the page keeps
+// "public-life" (what existing "/#public-life" links point at), later
+// ones get "feature-<id>".
 
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
@@ -29,6 +35,8 @@ const statComponents: Components = {
   strong: ({ children }) => <span className="block">{children}</span>,
 };
 
+type SectionProps = { feature: FeatureWithMedia; anchorId: string | undefined };
+
 function MediaGrid({ media, dark }: { media: FeatureWithMedia["feature_media"]; dark?: boolean }) {
   if (media.length === 0) return null;
 
@@ -47,9 +55,9 @@ function MediaGrid({ media, dark }: { media: FeatureWithMedia["feature_media"]; 
   );
 }
 
-function AboutFeature({ feature }: { feature: FeatureWithMedia }) {
+function AboutFeature({ feature, anchorId }: SectionProps) {
   return (
-    <section id="about" className="py-16 md:py-24 bg-paper-100">
+    <section id={anchorId} className="py-16 md:py-24 bg-paper-100">
       <div className="max-w-6xl mx-auto px-5 md:px-8 grid grid-cols-1 md:grid-cols-[0.8fr_1.2fr] gap-10 md:gap-16">
         <div>
           <p className="text-[var(--theme-primary)] font-semibold text-sm mb-3">About</p>
@@ -72,10 +80,10 @@ function AboutFeature({ feature }: { feature: FeatureWithMedia }) {
   );
 }
 
-function PublicLifeFeature({ feature }: { feature: FeatureWithMedia }) {
+function PublicLifeFeature({ feature, anchorId }: SectionProps) {
   return (
     <section
-      id="public-life"
+      id={anchorId}
       className="py-16 md:py-24 bg-paper-100 border-y border-line"
     >
       <div className="max-w-6xl mx-auto px-5 md:px-8">
@@ -99,9 +107,9 @@ function PublicLifeFeature({ feature }: { feature: FeatureWithMedia }) {
   );
 }
 
-function StatsFeature({ feature }: { feature: FeatureWithMedia }) {
+function StatsFeature({ feature, anchorId }: SectionProps) {
   return (
-    <section className="py-16 md:py-24 bg-paper-100">
+    <section id={anchorId} className="py-16 md:py-24 bg-paper-100">
       <div className="max-w-6xl mx-auto px-5 md:px-8">
         {(feature.title || feature.subtitle) && (
           <div className="mb-10 max-w-2xl">
@@ -124,9 +132,9 @@ function StatsFeature({ feature }: { feature: FeatureWithMedia }) {
   );
 }
 
-function CustomFeature({ feature }: { feature: FeatureWithMedia }) {
+function CustomFeature({ feature, anchorId }: SectionProps) {
   return (
-    <section id={`feature-${feature.id}`} className="py-16 md:py-24 bg-[var(--theme-secondary)]">
+    <section id={anchorId} className="py-16 md:py-24 bg-[var(--theme-secondary)]">
       <div className="max-w-6xl mx-auto px-5 md:px-8">
         <div className="max-w-xl mb-10">
           {feature.subtitle && (
@@ -149,16 +157,16 @@ function CustomFeature({ feature }: { feature: FeatureWithMedia }) {
   );
 }
 
-export default function FeatureSection({ feature }: { feature: FeatureWithMedia }) {
+export default function FeatureSection({ feature, anchorId }: SectionProps) {
   switch (feature.type) {
     case "about":
-      return <AboutFeature feature={feature} />;
+      return <AboutFeature feature={feature} anchorId={anchorId} />;
     case "public_life_gallery":
-      return <PublicLifeFeature feature={feature} />;
+      return <PublicLifeFeature feature={feature} anchorId={anchorId} />;
     case "stats":
-      return <StatsFeature feature={feature} />;
+      return <StatsFeature feature={feature} anchorId={anchorId} />;
     case "custom_section":
-      return <CustomFeature feature={feature} />;
+      return <CustomFeature feature={feature} anchorId={anchorId} />;
     default:
       return null;
   }

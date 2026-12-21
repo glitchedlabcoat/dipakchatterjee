@@ -7,6 +7,9 @@
 // handleAnchorClick smooth-scrolls on the homepage and lets a normal
 // navigation land + auto-scroll everywhere else) regardless of what an
 // admin types here, since that behavior only inspects the URL's shape.
+// The URL field offers the site's current destinations (homepage sections
+// and pages) and says when the public site is hiding a link because the
+// section it points at isn't showing (components/admin/LinkTargets.tsx).
 
 "use client";
 
@@ -34,8 +37,12 @@ import DndListSkeleton from "@/components/admin/DndListSkeleton";
 import type { NavLink } from "@/types/domain";
 import { createNavLink, deleteNavLink, reorderNavLinks, updateNavLink } from "./nav-links-actions";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
+import { LinkTargetOptions, LinkTargetWarning } from "@/components/admin/LinkTargets";
+import type { LinkTargets } from "@/lib/site-links";
 
-export default function NavLinksManager({ links }: { links: NavLink[] }) {
+const TARGETS_LIST_ID = "nav-link-targets";
+
+export default function NavLinksManager({ links, targets }: { links: NavLink[]; targets: LinkTargets }) {
   const [items, setItems] = useState(links);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -111,11 +118,12 @@ export default function NavLinksManager({ links }: { links: NavLink[] }) {
         </button>
       </div>
       <p className="text-xs text-ink-400 mb-5">
-        The main menu row (&ldquo;About&rdquo;, &ldquo;Public Life&rdquo;, &hellip;). Use a
-        root-relative anchor like <code>/#about</code> to smooth-scroll on the homepage and still
-        land correctly from any other page. Hide a link instead of deleting it to keep its
-        position for later.
+        The main menu row (&ldquo;About&rdquo;, &ldquo;Public Life&rdquo;, &hellip;). Click the
+        destination field to pick a homepage section or page. A link to a homepage section that
+        isn&rsquo;t showing is hidden on the site automatically, and comes back when the section
+        does. Hide a link instead of deleting it to keep its position for later.
       </p>
+      <LinkTargetOptions id={TARGETS_LIST_ID} targets={targets} />
 
       {error && (
         <p className="text-xs text-rust mb-3" role="alert">
@@ -137,6 +145,7 @@ export default function NavLinksManager({ links }: { links: NavLink[] }) {
                 <SortableNavLinkRow
                   key={link.id}
                   link={link}
+                  targets={targets}
                   disabled={isPending}
                   onDelete={() => handleDelete(link.id)}
                   onUpdated={(patch) => handleUpdated(link.id, patch)}
@@ -153,12 +162,14 @@ export default function NavLinksManager({ links }: { links: NavLink[] }) {
 
 function SortableNavLinkRow({
   link,
+  targets,
   disabled,
   onDelete,
   onUpdated,
   onError,
 }: {
   link: NavLink;
+  targets: LinkTargets;
   disabled: boolean;
   onDelete: () => void;
   onUpdated: (patch: Partial<NavLink>) => void;
@@ -215,7 +226,9 @@ function SortableNavLinkRow({
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onBlur={() => url !== link.url && save({ url })}
-        placeholder="/#section or https://..."
+        list={TARGETS_LIST_ID}
+        aria-label="Destination"
+        placeholder="Pick a destination, or type a URL"
         className="flex-[2] min-w-[160px] rounded border border-line bg-white px-2.5 py-1.5 text-xs text-ink-600 focus:border-saffron focus:outline-none"
       />
 
@@ -239,6 +252,8 @@ function SortableNavLinkRow({
       >
         {disabled ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
       </button>
+
+      {link.is_visible && <LinkTargetWarning url={url} targets={targets} className="basis-full pl-7" />}
     </li>
   );
 }

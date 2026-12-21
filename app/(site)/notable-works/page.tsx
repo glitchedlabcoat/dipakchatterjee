@@ -7,18 +7,26 @@
 // archive reads as one list. ?page=N still renders batch N on its own:
 // it's where the View More link points without JavaScript (and for
 // crawlers), and it keeps old shared ?page= links working.
+//
+// The page title, heading and the label above it are admin-editable
+// (Settings -> Sections -> "Posts section & archive"; lib/works-labels.ts),
+// read through the same cached getSiteSettings() as the layout.
 
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 import { getPostsListOrEmpty } from "@/lib/queries/posts";
+import { getSiteSettings } from "@/lib/queries/settings";
+import { worksLabels } from "@/lib/works-labels";
 import { ARCHIVE_PAGE_SIZE, parseArchivePage, toPostsPage } from "@/lib/post-cards";
 import NotableWorksArchive from "@/components/posts/NotableWorksArchive";
 
-export const metadata: Metadata = {
-  title: "Notable Works",
-  alternates: { canonical: "/notable-works" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: worksLabels(await getSiteSettings()).title,
+    alternates: { canonical: "/notable-works" },
+  };
+}
 
 export default async function NotableWorksPage({
   searchParams,
@@ -28,7 +36,12 @@ export default async function NotableWorksPage({
   const { page: pageParam } = await searchParams;
   const page = parseArchivePage(pageParam);
 
-  const initial = toPostsPage(page, await getPostsListOrEmpty({ page, pageSize: ARCHIVE_PAGE_SIZE }));
+  const [settings, list] = await Promise.all([
+    getSiteSettings(),
+    getPostsListOrEmpty({ page, pageSize: ARCHIVE_PAGE_SIZE }),
+  ]);
+  const initial = toPostsPage(page, list);
+  const labels = worksLabels(settings);
 
   return (
     <main className="bg-paper-100 min-h-screen">
@@ -41,8 +54,9 @@ export default async function NotableWorksPage({
           Back to Home
         </Link>
 
+        {labels.eyebrow && <p className="text-[var(--theme-primary)] font-semibold text-sm mb-3">{labels.eyebrow}</p>}
         <h1 className="font-display text-3xl md:text-4xl text-navy-900 leading-tight max-w-xl mb-10">
-          A record of service, community work, and public action.
+          {labels.heading}
         </h1>
 
         {page > 1 && (

@@ -5,12 +5,15 @@
 // card grid). Each post's first media item (or its dedicated thumbnail)
 // renders through MediaPlayer; per-post links render on the post's own
 // "Read More" page (app/(site)/posts/[id]/page.tsx), not on this card.
+// The heading and the optional label above it are admin-editable
+// (Settings -> Sections; see lib/works-labels.ts).
 
 import Link from "next/link";
 import MediaPlayer from "@/components/MediaPlayer";
 import RevealOnScroll from "@/components/RevealOnScroll";
 import type { PostWithMedia } from "@/types/domain";
 import { formatPostDate } from "@/lib/post-date";
+import type { WorksLabels } from "@/lib/works-labels";
 
 const EXCERPT_LENGTH = 140;
 
@@ -60,14 +63,15 @@ function PostCard({ post }: { post: PostWithMedia }) {
   );
 }
 
-export default function PostsFeed({ posts }: { posts: PostWithMedia[] }) {
+export default function PostsFeed({ posts, labels }: { posts: PostWithMedia[]; labels: WorksLabels }) {
   return (
     <section id="works" className="py-16 md:py-24 bg-[var(--theme-secondary)]">
       <div className="max-w-6xl mx-auto px-5 md:px-8">
         <div className="mb-10">
-          <h2 className="font-display text-3xl md:text-4xl text-white leading-tight max-w-xl">
-            A record of service, community work, and public action.
-          </h2>
+          {labels.eyebrow && (
+            <p className="text-[var(--theme-primary)] font-semibold text-sm mb-3">{labels.eyebrow}</p>
+          )}
+          <h2 className="font-display text-3xl md:text-4xl text-white leading-tight max-w-xl">{labels.heading}</h2>
         </div>
 
         {posts.length === 0 ? (

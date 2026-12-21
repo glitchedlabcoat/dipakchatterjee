@@ -5,6 +5,52 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.22.0] - 2026-12-21
+
+Menu, header, footer and hero links now follow the homepage: a link to a section that isn't showing is left out of the page. "About" lands on the hero, and the posts section's name and heading ("Record of Service") are editable. Three reports on the Changelogs tab cover the investigation, the changes and the admin steps.
+
+### Added
+
+- **Homepage anchor plan** (`lib/site-links.ts`): every homepage anchor id is derived from `homepage_layout` plus the published features and phases, never from a fixed list. The hero gets `about` unless a published About-type feature owns it. The first gallery in page order gets `public-life` and later ones `feature-<id>`. Stats and custom sections get `feature-<id>`, phases `phase-<id>`, the posts feed `works` while shown, and the footer `contact`.
+- **Editable posts section name and heading:** Settings → Sections → "Posts section & archive" (`updateWorksLabels`). The name shows as a label above the heading and as the `/notable-works` title; the heading is the homepage `<h2>` and the archive `<h1>`. A blank field keeps the original copy. The migration `20261221000000_works_section_labels.sql` adds two nullable columns, `site_settings.works_title` and `works_heading`.
+- **Link destinations in the admin:** the nav link, header action, footer quick link and CTA button editors offer the current destinations in a `<datalist>` (published homepage sections, the archive, `/complaints`, `/privacy`), and free text is still allowed. A link the public site is hiding is flagged under it.
+- **Three reports** for this work (summary and admin steps, investigation, technical changes and verification), linked from the v1.22.0 changelog entry.
+
+### Changed
+
+- The layout filters nav links, header actions and footer quick links on the server, and the homepage filters CTA buttons. A link is dropped when it is empty, or when it is a homepage fragment (`/#id`, `#id`, `https://janatardipak.com/#id`) whose id isn't rendered. A bare `#id` is normalized to `/#id`.
+- The header receives only visible links, and only their id, label and URL. Hidden rows are no longer serialized into the page data.
+- The built-in fallback menu is used only when the `nav_links` query fails, not when the table is empty or every link is hidden.
+- The cached homepage sections query moved from `app/(site)/page.tsx` to `lib/queries/homepage.ts` (same key and tags), so the layout and the homepage share one cache entry.
+- `html { scroll-padding-top }` (4rem, 5rem from `md`) makes anchor links land below the sticky header.
+- `/notable-works` uses `generateMetadata` for its title. The canonical is unchanged.
+
+### Fixed
+
+- The "About" link (`/#about`) pointed at no element and did nothing on the homepage. It now lands on the hero.
+- Publishing a second Image Gallery would have duplicated `id="public-life"`.
+- Hiding or removing a section left dead links to it in the menu, footer and hero buttons.
+
+### Security
+
+- No change to authentication, the `proxy.ts` admin gate, RLS, CSP or rate limits. The new action uses `requireAdmin()`, and the extra admin queries read published rows only.
+- Tests: `npm test` 144 (16 new). `next build` passes. The built site was served against a stand-in Supabase (never production) and fetched as Googlebot, in two states:
+  - **Today's content:** no duplicate ids and no dead fragment links.
+  - **Posts feed hidden, a hidden nav row and a second gallery:** every `/#works` link was gone, the hidden row was absent from the HTML and page data, the second gallery got `feature-<id>`, and the archive title and heading followed the settings.
+- Not checked: the signed-in admin screens, which are compiler-checked only.
+- `next` 16.4.2 still carries the advisory noted in v1.21.0; the upgrade is left for a separate change.
+
+### Files Changed
+
+- `lib/site-links.ts` (new), `lib/works-labels.ts` (new), `lib/queries/homepage.ts` (new), `components/admin/LinkTargets.tsx` (new), `app/admin/(protected)/settings/WorksLabelsForm.tsx` (new)
+- `supabase/migrations/20261221000000_works_section_labels.sql` (new), `types/database.types.ts`
+- `app/(site)/layout.tsx`, `app/(site)/page.tsx`, `app/(site)/notable-works/page.tsx`, `app/globals.css`
+- `components/site/SiteHeader.tsx`, `components/features/FeatureSection.tsx`, `components/posts/PostsFeed.tsx`
+- `app/admin/(protected)/settings/page.tsx`, `actions.ts`, `NavLinksManager.tsx`, `HeaderNavigationManager.tsx`, `HeaderActionsManager.tsx`, `FooterBlocksManager.tsx`, `CtaButtonsManager.tsx`
+- `lib/reports/documents/navigation-sections-2026-12-21.ts` (new), `lib/reports/registry.ts`, `lib/reports/content.ts`, `lib/changelog-data.ts`
+- `tests/unit/site-links.test.ts` (new), `tests/unit/works-labels.test.ts` (new), `tests/unit/reports.test.ts`
+- `CHANGELOG.md`, `CHANGELOG.txt`
+
 ## [v1.21.0] - 2026-12-18
 
 The SEO audit of 2026-12-18 published in the dashboard: its six reports open from the new entry on the Changelogs tab. Nothing on the public site changes.

@@ -72,16 +72,30 @@ test("the SEO audit is the six documents, executive summary first", () => {
   assert.throws(() => reportLinksFor("nope"), /Unknown report set/);
 });
 
-test("the newest changelog entry links the SEO audit's documents", () => {
-  const entry = CHANGELOG_ENTRIES[0];
-  assert.equal(entry.version, "v1.21.0");
-  assert.equal(entry.reports?.length, 6);
-  for (const report of entry.reports ?? []) {
-    const [setSlug, docSlug] = report.href.slice(REPORTS_BASE_PATH.length + 1).split("/");
-    assert.ok(getReportDoc(setSlug, docSlug), report.href);
+test("v1.22.0 links the navigation report and v1.21.0 the SEO audit; no other entry has reports", () => {
+  const expected: Record<string, { set: string; docs: string[] }> = {
+    "v1.22.0": { set: "navigation-sections-2026-12-21", docs: ["summary", "investigation", "technical-changes"] },
+    "v1.21.0": {
+      set: "seo-audit-2026-12-18",
+      docs: ["executive-summary", "technical-seo", "on-page-seo", "content-audit", "performance", "remediation-roadmap"],
+    },
+  };
+  assert.equal(CHANGELOG_ENTRIES[0].version, "v1.22.0");
+  for (const entry of CHANGELOG_ENTRIES) {
+    const want = expected[entry.version];
+    if (!want) {
+      assert.equal(entry.reports, undefined, `${entry.version} has reports`);
+      continue;
+    }
+    assert.deepEqual(
+      entry.reports?.map((r) => r.href),
+      want.docs.map((slug) => `${REPORTS_BASE_PATH}/${want.set}/${slug}`),
+    );
+    for (const report of entry.reports ?? []) {
+      const [setSlug, docSlug] = report.href.slice(REPORTS_BASE_PATH.length + 1).split("/");
+      assert.ok(getReportDoc(setSlug, docSlug), report.href);
+    }
   }
-  // Every other entry stays as it was: no reports.
-  assert.ok(CHANGELOG_ENTRIES.slice(1).every((e) => e.reports === undefined));
 });
 
 test("slugify matches GitHub's heading ids", () => {
@@ -166,6 +180,9 @@ test("every published document renders cleanly and its links land on real ids", 
         }
       }
     }
-    assert.ok(crossLinks > 50, `${set.slug}: expected the documents to link each other (${crossLinks})`);
+    // The six-part SEO audit is densely cross-linked; a smaller set only
+    // needs its documents to point at each other at all.
+    const minCrossLinks = set.slug === "seo-audit-2026-12-18" ? 51 : set.docs.length;
+    assert.ok(crossLinks >= minCrossLinks, `${set.slug}: expected the documents to link each other (${crossLinks})`);
   }
 });

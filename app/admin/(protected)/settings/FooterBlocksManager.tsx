@@ -30,6 +30,10 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, GripVertical, Loader2, Plus, Trash2 } from "lucide-react";
 import DndListSkeleton from "@/components/admin/DndListSkeleton";
+import { LinkTargetOptions, LinkTargetWarning } from "@/components/admin/LinkTargets";
+import type { LinkTargets } from "@/lib/site-links";
+
+const TARGETS_LIST_ID = "footer-link-targets";
 import {
   FOOTER_BLOCK_TYPE_LABELS,
   type FooterBlockType,
@@ -55,7 +59,14 @@ const DEFAULT_TITLES: Record<FooterBlockType, string> = {
   follow: "Follow",
 };
 
-export default function FooterBlocksManager({ blocks }: { blocks: FooterBlockWithLinks[] }) {
+export default function FooterBlocksManager({
+  blocks,
+  targets,
+}: {
+  blocks: FooterBlockWithLinks[];
+  /** Where a quick link can point right now (picker options + live homepage anchors). */
+  targets: LinkTargets;
+}) {
   const [items, setItems] = useState(blocks);
   const [isPending, startTransition] = useTransition();
   const [newType, setNewType] = useState<FooterBlockType>("custom_content");
@@ -125,8 +136,10 @@ export default function FooterBlocksManager({ blocks }: { blocks: FooterBlockWit
       <p className="text-sm font-semibold text-navy-900 mb-1">Footer builder</p>
       <p className="text-xs text-ink-400 mb-5">
         These columns render to the right of the brand block in the public footer, in order.
-        Drag to reorder. Changes apply immediately, on desktop and mobile.
+        Drag to reorder. Changes apply immediately, on desktop and mobile. A quick link to a
+        homepage section that isn&rsquo;t showing is hidden on the site automatically.
       </p>
+      <LinkTargetOptions id={TARGETS_LIST_ID} targets={targets} />
 
       {error && (
         <p className="text-xs text-rust mb-3" role="alert">
@@ -148,6 +161,7 @@ export default function FooterBlocksManager({ blocks }: { blocks: FooterBlockWit
                 <SortableFooterBlockRow
                   key={block.id}
                   block={block}
+                  targets={targets}
                   disabled={isPending}
                   onDelete={() => handleDelete(block.id)}
                   onUpdated={(patch) => handleUpdated(block.id, patch)}
@@ -187,11 +201,13 @@ export default function FooterBlocksManager({ blocks }: { blocks: FooterBlockWit
 
 function SortableFooterBlockRow({
   block,
+  targets,
   disabled,
   onDelete,
   onUpdated,
 }: {
   block: FooterBlockWithLinks;
+  targets: LinkTargets;
   disabled: boolean;
   onDelete: () => void;
   onUpdated: (patch: Partial<FooterBlockWithLinks>) => void;
@@ -272,7 +288,7 @@ function SortableFooterBlockRow({
       )}
 
       {block.type === "quick_links" && (
-        <FooterLinksEditor blockId={block.id} links={block.footer_links} onUpdated={onUpdated} />
+        <FooterLinksEditor blockId={block.id} links={block.footer_links} targets={targets} onUpdated={onUpdated} />
       )}
 
       {block.type === "follow" && (
@@ -287,10 +303,12 @@ function SortableFooterBlockRow({
 function FooterLinksEditor({
   blockId,
   links,
+  targets,
   onUpdated,
 }: {
   blockId: string;
   links: FooterLink[];
+  targets: LinkTargets;
   onUpdated: (patch: { footer_links: FooterLink[] }) => void;
 }) {
   const [items, setItems] = useState(links);
@@ -346,6 +364,7 @@ function FooterLinksEditor({
         <FooterLinkRow
           key={link.id}
           link={link}
+          targets={targets}
           isFirst={i === 0}
           isLast={i === items.length - 1}
           onMoveUp={() => move(i, -1)}
@@ -365,7 +384,9 @@ function FooterLinksEditor({
         <input
           value={newUrl}
           onChange={(e) => setNewUrl(e.target.value)}
-          placeholder="URL or #anchor"
+          list={TARGETS_LIST_ID}
+          aria-label="New link destination"
+          placeholder="Pick a destination, or type a URL"
           className="flex-1 min-w-[140px] rounded border border-line bg-white px-2.5 py-1.5 text-xs text-ink-600 focus:border-saffron focus:outline-none"
         />
         <button
@@ -384,6 +405,7 @@ function FooterLinksEditor({
 
 function FooterLinkRow({
   link,
+  targets,
   isFirst,
   isLast,
   onMoveUp,
@@ -392,6 +414,7 @@ function FooterLinkRow({
   onRemove,
 }: {
   link: FooterLink;
+  targets: LinkTargets;
   isFirst: boolean;
   isLast: boolean;
   onMoveUp: () => void;
@@ -436,7 +459,9 @@ function FooterLinkRow({
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onBlur={() => url !== link.url && onSave({ url })}
-        placeholder="URL or #anchor"
+        list={TARGETS_LIST_ID}
+        aria-label="Destination"
+        placeholder="Pick a destination, or type a URL"
         className="flex-1 min-w-[140px] rounded border border-line bg-white px-2 py-1 text-xs text-ink-600 focus:border-saffron focus:outline-none"
       />
 
@@ -448,6 +473,8 @@ function FooterLinkRow({
       >
         <Trash2 className="w-3.5 h-3.5" />
       </button>
+
+      <LinkTargetWarning url={url} targets={targets} className="basis-full pl-5" />
     </div>
   );
 }

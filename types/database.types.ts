@@ -974,6 +974,8 @@ export type Database = {
           theme_primary_color: string
           theme_secondary_color: string
           updated_at: string
+          works_heading: string | null
+          works_title: string | null
         }
         Insert: {
           avatar_path?: string | null
@@ -1011,6 +1013,8 @@ export type Database = {
           theme_primary_color?: string
           theme_secondary_color?: string
           updated_at?: string
+          works_heading?: string | null
+          works_title?: string | null
         }
         Update: {
           avatar_path?: string | null
@@ -1048,6 +1052,8 @@ export type Database = {
           theme_primary_color?: string
           theme_secondary_color?: string
           updated_at?: string
+          works_heading?: string | null
+          works_title?: string | null
         }
         Relationships: []
       }

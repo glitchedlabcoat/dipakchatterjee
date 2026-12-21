@@ -16,6 +16,15 @@ html {
      the entire page (including "Organizations Worked With" below the
      hero) sideways by its width. */
   scrollbar-gutter: stable;
+  /* "/#about", "/#works", ... land below the sticky header (h-16, md:h-20
+     in components/site/SiteHeader.tsx) instead of under it. */
+  scroll-padding-top: 4rem;
+}
+
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: 5rem;
+  }
 }
 
 body {
