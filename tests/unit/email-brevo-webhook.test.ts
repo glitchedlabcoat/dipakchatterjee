@@ -166,7 +166,7 @@ test("opens, clicks, unsubscribes, unknown messages and malformed events are ack
   assert.equal(store.messages.get(id)!.status, "sent");
 });
 
-test("a Brevo event can't touch a message Resend sent", async () => {
+test("a Brevo event can't touch a message the previous email provider accepted", async () => {
   const { store } = await fresh();
   const { id } = await store.insertMessage({ kind: "test", dedupeKey: "t1", toAddresses: [RECIPIENT] });
   await store.updateMessage(id, { status: "sent", provider_message_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c" });

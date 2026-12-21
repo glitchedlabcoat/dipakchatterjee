@@ -1,13 +1,13 @@
 // submitComplaint() end to end with the email system attached: the
 // optional email field, the receipt/notification queueing, and the rule
 // that nothing on the email side can fail or undo a saved complaint.
-// Supabase, R2, Next.js request APIs and Resend are mocked.
+// Supabase, R2, Next.js request APIs and the email sender are mocked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mockModule } from "@/tests/unit/helpers/mock-module";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
 const { FakeSender, permanentError } = await import("@/tests/unit/helpers/fake-sender");
@@ -64,7 +64,7 @@ mockModule("next/cache", { revalidatePath: () => undefined });
 mockModule("next/server", { after: (fn: () => unknown) => void afterQueue.push(fn) });
 mockModule("@/utils/supabase/admin", { createServiceClient: () => fakeDb });
 mockModule("@/lib/r2-complaints", { headComplaintObject: async () => ({ ContentLength: 1 }), R2_COMPLAINT_KEY_PREFIX: "r2-media/" });
-mockModule("@/lib/email/runtime", { createEmailRuntime: () => ({ store, send: sender.send, fetchReceived: null }) });
+mockModule("@/lib/email/runtime", { createEmailRuntime: () => ({ store, send: sender.send }) });
 
 const { submitComplaint } = await import("@/app/(site)/complaints/actions");
 

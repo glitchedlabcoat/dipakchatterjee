@@ -24,7 +24,7 @@
 --     every write goes through the server's service-role client, after
 --     the server action has checked requireAdmin() (any dashboard
 --     profile, the same rule as is_admin()).
---   * No secrets are stored here. The Resend API key, webhook secret and
+--   * No secrets are stored here. The previous provider's API key, webhook secret and
 --     cron secret stay in Render environment variables.
 
 -- ---------------------------------------------------------------------
@@ -80,8 +80,8 @@ create policy "Admins can read email settings"
   using (is_admin());
 
 -- ---------------------------------------------------------------------
--- 3. Inbound messages received through Resend (email.received webhook).
---    Bodies are fetched from Resend's API afterwards; attachments are
+-- 3. Inbound messages received through the previous email provider (email.received webhook).
+--    Bodies are fetched from the previous provider's API afterwards; attachments are
 --    recorded as metadata only (never downloaded or stored here).
 create table if not exists public.email_inbound (
   id uuid primary key default gen_random_uuid(),
@@ -127,7 +127,7 @@ create policy "Admins can read inbound email"
 
 -- ---------------------------------------------------------------------
 -- 4. Outbound messages: the queue and the delivery log in one table.
---    dedupe_key is unique and doubles as Resend's Idempotency-Key, so a
+--    dedupe_key is unique and doubles as the previous provider's Idempotency-Key, so a
 --    repeated submission, retry or scheduler run can't create a second
 --    copy of the same receipt, notification or reminder.
 --    Rows about a complaint are deleted with it (ON DELETE CASCADE), so
@@ -143,7 +143,7 @@ create table if not exists public.email_messages (
   -- The rendered message. An admin's own message (compose/reply/test) is
   -- stored when queued; a system email (receipt, notification, reminder)
   -- is rendered on its first send attempt. Either way it's then frozen,
-  -- so every retry sends a byte-identical payload: Resend only honours
+  -- so every retry sends a byte-identical payload: the previous email provider only honours
   -- an Idempotency-Key for an identical request.
   from_header text,
   reply_to text,

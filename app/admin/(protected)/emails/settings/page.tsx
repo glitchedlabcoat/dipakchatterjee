@@ -11,7 +11,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
-import { getProviderStatus, type ProviderStatus } from "@/lib/email/config";
+import { getProviderStatus } from "@/lib/email/config";
+import { displayedError } from "@/lib/email/history";
 import { maskEmail } from "@/lib/email/address";
 import { SYSTEM_KINDS } from "@/lib/email/mailbox";
 import { settingsFromRow } from "@/lib/email/settings";
@@ -45,17 +46,6 @@ function StatusRow({ ok, label, detail }: { ok: boolean; label: string; detail: 
   );
 }
 
-// Who sends mail, in words. Keys are never shown, only whether they're set.
-function providerDetail(provider: ProviderStatus): string {
-  if (provider.provider === "brevo") {
-    return provider.resendKeyConfigured
-      ? "Brevo (BREVO_API_KEY is set, never shown here). RESEND_API_KEY is also still set, kept only for rollback."
-      : "Brevo (BREVO_API_KEY is set, never shown here)";
-  }
-  if (provider.provider === "resend") return "Resend, as a rollback: BREVO_API_KEY is not set on Render";
-  return "BREVO_API_KEY is not set on Render, so no email is sent";
-}
-
 export default async function EmailSettingsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const { show } = await searchParams;
   const problemsOnly = show === "problems";
@@ -65,7 +55,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
 
   let historyQuery = supabase
     .from("email_messages")
-    .select("id, kind, status, to_addresses, subject, created_at, sent_at, last_event_at, attempts, last_error")
+    .select("id, kind, status, to_addresses, subject, created_at, sent_at, last_event_at, attempts, last_error, provider_message_id")
     .in("kind", [...SYSTEM_KINDS])
     .order("created_at", { ascending: false })
     .limit(50);
@@ -96,7 +86,15 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
       <div className="bg-white border border-line rounded-xl p-6 md:p-8 mb-6">
         <p className="text-sm font-semibold text-navy-900 mb-3">Provider status</p>
         <ul className="space-y-2">
-          <StatusRow ok={provider.apiKeyConfigured} label="Email provider" detail={providerDetail(provider)} />
+          <StatusRow
+            ok={provider.apiKeyConfigured}
+            label="Email provider"
+            detail={
+              provider.apiKeyConfigured
+                ? "Brevo (BREVO_API_KEY is set, never shown here)"
+                : "Brevo: BREVO_API_KEY is not set on Render, so no email is sent"
+            }
+          />
           <StatusRow
             ok={Boolean(provider.defaultSender)}
             label="Default sender"
@@ -117,44 +115,23 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
                   : `last ran ${formatWhen(settings.schedulerLastRunAt)}${schedulerHealthy ? "" : " (over 2 hours ago)"}`
             }
           />
-          {provider.provider === "brevo" ? (
-            <>
-              <StatusRow
-                ok={provider.brevoWebhookConfigured}
-                label="Delivery reports"
-                detail={
-                  provider.brevoWebhookConfigured
-                    ? "Brevo webhook token is set"
-                    : "BREVO_WEBHOOK_TOKEN is not set (or is under 32 characters), so delivery confirmations don't arrive"
-                }
-              />
-              {provider.inboundProvider === "brevo" && (
-                <StatusRow
-                  ok={provider.brevoWebhookConfigured}
-                  label="Inbox (received through Brevo)"
-                  detail={
-                    provider.brevoWebhookConfigured
-                      ? "receiving is on; the Brevo webhook token is set"
-                      : "BREVO_WEBHOOK_TOKEN is not set, so received mail doesn't arrive"
-                  }
-                />
-              )}
-              {provider.inboundProvider === "resend" && (
-                <StatusRow
-                  ok={provider.webhookConfigured}
-                  label="Inbox (received through Resend)"
-                  detail={provider.webhookConfigured ? "Resend webhook secret is set" : "RESEND_WEBHOOK_SECRET is not set, so received mail doesn't arrive"}
-                />
-              )}
-            </>
-          ) : (
+          <StatusRow
+            ok={provider.webhookConfigured}
+            label="Delivery reports"
+            detail={
+              provider.webhookConfigured
+                ? "Brevo webhook token is set"
+                : "BREVO_WEBHOOK_TOKEN is not set (or is under 32 characters), so delivery confirmations don't arrive"
+            }
+          />
+          {provider.inboundEnabled && (
             <StatusRow
               ok={provider.webhookConfigured}
-              label={provider.inboundProvider === "resend" ? "Delivery reports & inbox" : "Delivery reports"}
+              label="Inbox (received through Brevo)"
               detail={
                 provider.webhookConfigured
-                  ? `Resend webhook secret is set${provider.inboundProvider === "resend" ? "" : " (receiving is turned off)"}`
-                  : `RESEND_WEBHOOK_SECRET is not set, so delivery confirmations${provider.inboundProvider === "resend" ? " and received mail" : ""} don't arrive`
+                  ? "receiving is on; the Brevo webhook token is set"
+                  : "BREVO_WEBHOOK_TOKEN is not set, so received mail doesn't arrive"
               }
             />
           )}
@@ -238,7 +215,7 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
                   {m.sent_at ? ` · accepted ${formatWhen(m.sent_at)}` : ""}
                   {m.last_event_at ? ` · last update ${formatWhen(m.last_event_at)}` : ""}
                 </p>
-                {m.last_error && <p className="text-xs text-rust mt-1 break-words">{m.last_error}</p>}
+                {displayedError(m) && <p className="text-xs text-rust mt-1 break-words">{displayedError(m)}</p>}
                 {canRetry && <RetryButton id={m.id} />}
               </li>
             );

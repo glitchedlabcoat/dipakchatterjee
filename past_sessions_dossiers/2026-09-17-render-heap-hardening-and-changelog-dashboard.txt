@@ -650,7 +650,7 @@ Deleted (Mission E):
   live R2 Class A/B metrics panel), `CRON_SECRET` (locks down
   `/api/cron/purge-complaints`, optional since that route's operation is
   already idempotent/low-risk), `ENABLE_ADMIN_2FA` + a delivery channel
-  (Resend and/or Fast2SMS/Twilio) — all already documented in
+  (the previous email provider and/or Fast2SMS/Twilio) — all already documented in
   `.env.example` with where to obtain each value; none are broken,
   they're simply unopted-into features.
 - `lib/changelog-data.ts` is the canonical source for the dashboard's
@@ -701,8 +701,7 @@ block anything currently live.
     lockout — so the flag is safe to flip the moment a channel exists.
   - To finish this: configure at least one delivery channel, both
     documented in .env.example —
-      * Email via Resend (lib/notify/email.ts): RESEND_API_KEY,
-        RESEND_FROM_EMAIL
+      * Email via the previous email provider (lib/notify/email.ts): the previous provider's API key and sender variables
       * SMS via Fast2SMS or Twilio (lib/notify/sms.ts): SMS_PROVIDER
         plus that provider's own credential variables
     — then set ENABLE_ADMIN_2FA=true on Render (dashboard Environment

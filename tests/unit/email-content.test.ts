@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
 
 const { formatMailbox, isValidEmail, maskEmail, parseAddressList, parseMailbox } = await import("@/lib/email/address");
 const { cleanSubject, renderComplaintReceipt, renderOfficeNotification, renderReminder, renderPlainMessage } = await import(

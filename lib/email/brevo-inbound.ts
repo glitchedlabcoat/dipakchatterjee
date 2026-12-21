@@ -2,14 +2,14 @@
 //
 // Reads Brevo's inbound parsing webhook (mail sent to the receiving
 // subdomain, e.g. office@reply.janatardipak.com) into the same shape as
-// Resend's received mail, so lib/email/inbound.ts stores it the same way.
+// lib/email/inbound.ts's ParsedReceived, which ingestReceived() stores.
 // Used by app/api/webhooks/brevo/inbound/route.ts, which checks the token
 // first.
 //
 // Brevo POSTs { "items": [ ... ] }, one item per received email, with the
 // text and HTML bodies inline (so nothing is downloaded afterwards) and
 // attachments as metadata plus a DownloadToken. Download tokens are never
-// stored: attachments stay metadata only, as with Resend.
+// stored: attachments stay metadata only.
 //
 // Every field is treated as untrusted: addresses are validated, names and
 // the subject lose control characters, a Message-ID is kept only in its

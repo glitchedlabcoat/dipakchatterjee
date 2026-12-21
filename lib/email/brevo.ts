@@ -1,7 +1,7 @@
 // lib/email/brevo.ts
 //
-// Brevo's transactional email API through plain fetch (no SDK), the same
-// way lib/email/resend.ts talks to Resend. Nothing here logs or returns a
+// Brevo's transactional email API through plain fetch (no SDK). Brevo is
+// the site's only email provider. Nothing here logs or returns a
 // message body, the API key, a recipient address or a full provider
 // response: errors come back as Brevo's short code plus a truncated
 // message with any address masked.

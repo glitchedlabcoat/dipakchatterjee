@@ -26,9 +26,9 @@
 // configured but an email address exists, the code is logged to the
 // server console instead of a real inbox — enough to complete the flow
 // in local development without ever bypassing the step. Configure
-// BREVO_API_KEY and BREVO_FROM_EMAIL to deliver it by email (Resend's
-// RESEND_API_KEY/RESEND_FROM_EMAIL still work as a rollback; see
-// lib/email/transport.ts). A provider error fails closed: login waits
+// BREVO_API_KEY and BREVO_FROM_EMAIL to deliver it by email through
+// Brevo, the only provider (lib/email/transport.ts; there is no
+// fallback). A provider error fails closed: login waits
 // until the code can be delivered, it is never skipped.
 import { createServiceClient } from "@/utils/supabase/admin";
 import { generateOtp, hashOtp, verifyOtpHash, OTP_TTL_MS, OTP_MAX_ATTEMPTS } from "@/lib/otp";
@@ -40,7 +40,8 @@ import { sendOtpSms } from "@/lib/notify/sms";
 // verified admin phone number are both in place.
 const SMS_OTP_ENABLED = false;
 
-const RESEND_COOLDOWN_MS = 30 * 1000;
+// How long before another code can be requested.
+const NEW_CODE_COOLDOWN_MS = 30 * 1000;
 
 export type OtpRequestResult =
   | { status: "sent" }
@@ -62,8 +63,8 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
 
   if (mostRecent) {
     const elapsed = Date.now() - new Date(mostRecent.created_at).getTime();
-    if (elapsed < RESEND_COOLDOWN_MS) {
-      return { status: "cooldown", retryAfterSeconds: Math.ceil((RESEND_COOLDOWN_MS - elapsed) / 1000) };
+    if (elapsed < NEW_CODE_COOLDOWN_MS) {
+      return { status: "cooldown", retryAfterSeconds: Math.ceil((NEW_CODE_COOLDOWN_MS - elapsed) / 1000) };
     }
   }
 

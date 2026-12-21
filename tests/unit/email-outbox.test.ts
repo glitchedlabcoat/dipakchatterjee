@@ -1,16 +1,17 @@
 // Feature A (citizen receipt), Feature B (office notification), the
-// outbox's retry/idempotency rules, Feature C (reminders) and the
-// scheduler tick, all against the in-memory store and a fake Resend.
+// outbox's retry and duplicate-protection rules, Feature C (reminders)
+// and the scheduler tick, all against the in-memory store and a fake
+// Brevo (which, like the real one, has no duplicate protection).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
-const { FakeSender, permanentError, transientError } = await import("@/tests/unit/helpers/fake-sender");
+const { FakeSender, permanentError, transientError, unknownOutcomeError } = await import("@/tests/unit/helpers/fake-sender");
 const { queueComplaintEmails, RECEIPTS_PER_ADDRESS_PER_DAY, OFFICE_NOTIFICATIONS_PER_HOUR, COMPLAINT_EMAILS_PER_DAY } =
   await import("@/lib/email/complaint-emails");
-const { deliverMessage, deliverMessages, processDueMessages, requeueMessage, MAX_ATTEMPTS, STALE_CLAIM_MS } = await import(
+const { deliverMessage, deliverMessages, processDueMessages, requeueMessage, MAX_ATTEMPTS, STALE_CLAIM_MS, RETRY_SAFE_PREFIX } = await import(
   "@/lib/email/outbox"
 );
 const { queueDueReminder } = await import("@/lib/email/reminders");
@@ -27,7 +28,7 @@ function setup(settings: Record<string, unknown> = {}, start = "2026-10-17T06:00
     settings: { officeNotificationEmail: "dipak@example.org", ...settings },
   });
   const sender = new FakeSender();
-  const deps = { store, send: sender.send, now: clock, siteUrl: SITE, fetchReceived: null };
+  const deps = { store, send: sender.send, now: clock, siteUrl: SITE };
   const advance = (ms: number) => {
     now = new Date(now.getTime() + ms);
   };
@@ -202,9 +203,9 @@ test("queueing never throws, even when the database fails", async () => {
   assert.equal(queued.receiptQueued, true); // the second insert still went through
 });
 
-// --- Outbox: delivery, retries, idempotency ---------------------------------
+// --- Outbox: delivery, retries, duplicate protection ---------------------------------
 
-test("a provider failure keeps the message queued and the retry is idempotent", async () => {
+test("a definite refusal (rate limit) keeps the message queued; the retry sends the same content once", async () => {
   const { store, sender, deps, advance } = setup();
   const c = store.addComplaint();
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: null }, store.clock());
@@ -214,7 +215,8 @@ test("a provider failure keeps the message queued and the retry is idempotent", 
   assert.equal(first.status, "retry_scheduled");
   const pending = store.messages.get(ids[0])!;
   assert.equal(pending.status, "pending");
-  assert.match(pending.last_error ?? "", /application_error/);
+  assert.match(pending.last_error ?? "", /too_many_requests/);
+  assert.ok(pending.last_error?.startsWith(RETRY_SAFE_PREFIX), "marked safe to retry: nothing was sent");
   assert.ok(pending.body_html, "content is frozen on the first attempt");
 
   assert.equal((await deliverMessage(deps, ids[0])).status, "not_due");
@@ -222,31 +224,46 @@ test("a provider failure keeps the message queued and the retry is idempotent", 
   const second = await deliverMessage(deps, ids[0]);
   assert.equal(second.status, "sent");
   assert.equal(sender.calls.length, 2);
-  assert.equal(sender.calls[0].key, sender.calls[1].key);
   assert.equal(JSON.stringify(sender.calls[0].email), JSON.stringify(sender.calls[1].email));
-  assert.equal(store.messages.get(ids[0])!.provider_message_id, "re_1");
+  assert.equal(sender.delivered.length, 1);
+  assert.equal(store.messages.get(ids[0])!.provider_message_id, "20261221.1@smtp-relay.mailin.fr");
 });
 
-test("even if a send 'times out' after Resend accepted it, the citizen gets one email", async () => {
+test("a send whose outcome is unknown is never retried automatically, so the citizen gets one email", async () => {
   const { store, sender, deps, advance } = setup();
   const c = store.addComplaint({ contact_email: "a@example.com" });
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: "a@example.com" }, store.clock());
   const receiptId = ids.find((id) => store.messages.get(id)!.kind === "complaint_receipt")!;
-  // First call is accepted by "Resend", but our side sees a timeout.
+  // The first call is accepted by Brevo, but our side sees a timeout.
+  // Even a sender that calls it retryable can't make the outbox retry it.
   const realSend = sender.send;
   let once = true;
-  deps.send = async (email, key) => {
-    const result = await realSend(email, key);
+  deps.send = async (email) => {
+    const result = await realSend(email);
     if (once) {
       once = false;
       return { ok: false, retryable: true, outcomeUnknown: true, status: null, code: "timeout", message: "timed out" };
     }
     return result;
   };
-  assert.equal((await deliverMessage(deps, receiptId)).status, "retry_scheduled");
-  advance(61_000);
-  assert.equal((await deliverMessage(deps, receiptId)).status, "sent");
+  assert.equal((await deliverMessage(deps, receiptId)).status, "failed");
+  const failed = store.messages.get(receiptId)!;
+  assert.equal(failed.status, "failed");
+  assert.match(failed.last_error ?? "", /Outcome unknown/);
+  advance(25 * 3_600_000);
+  await processDueMessages(deps);
+  assert.equal(store.messages.get(receiptId)!.status, "failed", "waits for a person");
   assert.equal(sender.delivered.filter((d) => d.email.to[0] === "a@example.com").length, 1);
+
+  // A 5xx is an unknown outcome too.
+  const t = setup();
+  const c2 = t.store.addComplaint();
+  const q2 = await queueComplaintEmails(t.store, { complaintId: c2.id, contactEmail: null }, t.store.clock());
+  t.sender.respond(unknownOutcomeError);
+  assert.equal((await deliverMessage(t.deps, q2.ids[0])).status, "failed");
+  t.advance(25 * 3_600_000);
+  await processDueMessages(t.deps);
+  assert.equal(t.sender.calls.length, 1);
 });
 
 test("permanent errors fail immediately; transient ones stop after MAX_ATTEMPTS", async () => {
@@ -270,7 +287,7 @@ test("permanent errors fail immediately; transient ones stop after MAX_ATTEMPTS"
   assert.equal(t.sender.calls.length, MAX_ATTEMPTS);
 });
 
-test("automatic retries stop at the 23-hour idempotency window", async () => {
+test("automatic retries stop at the 23-hour retry window", async () => {
   const { store, sender, deps, advance } = setup();
   const c = store.addComplaint();
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: null }, store.clock());
@@ -281,7 +298,7 @@ test("automatic retries stop at the 23-hour idempotency window", async () => {
     advance(7 * 3_600_000);
   }
   // Attempt 5 lands 28 h after the first, so its retry would fall outside
-  // Resend's 24 h key retention: it fails instead (admin can retry).
+  // the 23-hour window: it fails instead (an administrator can retry).
   assert.deepEqual(statuses, ["retry_scheduled", "retry_scheduled", "retry_scheduled", "retry_scheduled", "failed"]);
 });
 
@@ -294,7 +311,7 @@ test("without a provider key a message is skipped with a clear reason", async ()
   assert.match(store.messages.get(ids[0])!.last_error ?? "", /BREVO_API_KEY/);
 });
 
-test("two workers racing for one message send it once; a stuck claim is recovered later", async () => {
+test("two workers racing for one message send it once; an interrupted send is never resent automatically", async () => {
   const { store, sender, deps, advance } = setup();
   const c = store.addComplaint();
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: null }, store.clock());
@@ -309,7 +326,10 @@ test("two workers racing for one message send it once; a stuck claim is recovere
   store.messages.set(row.id, { ...row, status: "sending", claimed_at: deps.now().toISOString(), attempts: 1 });
   assert.equal((await deliverMessage(deps, row.id)).status, "busy");
   advance(STALE_CLAIM_MS + 1000);
-  assert.equal((await deliverMessage(deps, row.id)).status, "sent");
+  // Brevo may have accepted the interrupted send: it becomes "failed" for a person to check.
+  assert.equal((await deliverMessage(deps, row.id)).status, "failed");
+  assert.match(store.messages.get(row.id)!.last_error ?? "", /interrupted/);
+  assert.equal(sender.calls.length, 1);
 });
 
 test("a complaint deleted before sending skips its emails", async () => {
@@ -328,8 +348,13 @@ test("an admin retry re-queues a failed message and sends it", async () => {
   const { ids } = await queueComplaintEmails(store, { complaintId: c.id, contactEmail: null }, store.clock());
   sender.respond(permanentError);
   await deliverMessage(deps, ids[0]);
+  // A failed message keeps the id of an earlier acceptance; Retry clears it,
+  // so a late report about the old attempt can't change the new one.
+  store.messages.set(ids[0], { ...store.messages.get(ids[0])!, provider_message_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c" });
   assert.equal(await requeueMessage(store, store.messages.get(ids[0])!, deps.now()), true);
+  assert.equal(store.messages.get(ids[0])!.provider_message_id, null);
   assert.equal((await deliverMessage(deps, ids[0])).status, "sent");
+  assert.equal(store.messages.get(ids[0])!.provider_message_id, "20261221.1@smtp-relay.mailin.fr");
   // Only failed/skipped rows can be re-queued.
   assert.equal(await requeueMessage(store, store.messages.get(ids[0])!, deps.now()), false);
 });

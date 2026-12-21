@@ -25,7 +25,7 @@ import { logDashboardActivity } from "@/lib/activity-log";
 import { createServiceClient } from "@/utils/supabase/admin";
 import { parseAddressList } from "@/lib/email/address";
 import { createEmailRuntime } from "@/lib/email/runtime";
-import { PROVIDER_LABEL } from "@/lib/email/transport";
+import { PROVIDER_NAME } from "@/lib/email/transport";
 import { deliverMessage, requeueMessage, type DeliveryOutcome } from "@/lib/email/outbox";
 import { replyRecipient, cleanMessageId } from "@/lib/email/inbound";
 import { renderPlainMessage, renderTestEmail, cleanSubject } from "@/lib/email/templates";
@@ -55,9 +55,9 @@ export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: 
 export type SendStatus = "sent" | "queued";
 
 // Conservative caps, shared by every administrator. They were sized for
-// Resend's free plan (100 emails a day, receipts and notifications
-// included) and are deliberately kept with Brevo: a higher provider quota
-// is no reason to allow more manual sending.
+// a 100-emails-a-day plan (receipts and notifications included) and are
+// deliberately kept with Brevo: a higher provider quota is no reason to
+// allow more manual sending.
 const SENDS_PER_HOUR = 20;
 const SENDS_PER_DAY = 50;
 const TESTS_PER_HOUR = 5;
@@ -220,14 +220,14 @@ export async function sendTestEmail(): Promise<ActionResult<{ to: string; provid
 
     const settings = await runtime.store.loadSettings();
     const from = resolveSender(settings);
-    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL (or RESEND_FROM_EMAIL) on the server first." };
+    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL on the server first." };
 
     const now = new Date();
     const rendered = renderTestEmail({
       brandName: brandNameOf(settings),
       sentAt: now,
       timeZone: settings.schedule.timezone,
-      providerName: runtime.provider ? PROVIDER_LABEL[runtime.provider] : null,
+      providerName: PROVIDER_NAME,
     });
     const { id } = await runtime.store.insertMessage({
       kind: "test",
@@ -243,7 +243,7 @@ export async function sendTestEmail(): Promise<ActionResult<{ to: string; provid
     const outcome = await deliverMessage(runtime, id, { force: true });
     refreshEmails();
     if (outcome.status === "sent") {
-      return { ok: true, to, provider: runtime.provider ? PROVIDER_LABEL[runtime.provider] : "the email provider" };
+      return { ok: true, to, provider: PROVIDER_NAME };
     }
     const result = sendOutcome(outcome);
     return result.ok ? { ok: false, error: result.note ?? "Not sent yet; check the Outbox." } : result;
@@ -299,8 +299,8 @@ export async function saveDraft(input: DraftInput): Promise<ActionResult<{ draft
     if (!id) {
       const inserted = await store.insertMessage({
         kind: "compose",
-        // The same key is the row's unique dedupe_key (and Resend's
-        // Idempotency-Key while Resend is the provider).
+        // The same key is the row's unique dedupe_key, so a composition
+        // can only ever be queued once.
         dedupeKey: `compose:${requestId}`,
         status: "draft",
         toAddresses,
@@ -346,9 +346,9 @@ export type ComposeInput = z.input<typeof composeSchema>;
 
 /**
  * Sends a new message, or a saved draft (draftId). Exactly one email per
- * composition: the row's unique dedupe_key (with Resend, also its
- * Idempotency-Key; with Brevo, an unknown outcome is never retried
- * automatically), and sending a draft is a compare-and-set from 'draft'
+ * composition: the row's unique dedupe_key (and an unknown outcome is
+ * never retried automatically, since Brevo has no duplicate
+ * protection), and sending a draft is a compare-and-set from 'draft'
  * to 'pending', so a double-click, a retried request or two
  * administrators pressing Send at once can't send it twice.
  */
@@ -377,7 +377,7 @@ export async function sendComposedEmail(
     if (!runtime.send) return { ok: false, error: "Sending isn't configured: set BREVO_API_KEY on the server first." };
     const settings = await runtime.store.loadSettings();
     const from = resolveSender(settings);
-    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL (or RESEND_FROM_EMAIL) on the server first." };
+    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL on the server first." };
 
     const cap = await enforceSendCaps(["compose", "reply"], SENDS_PER_HOUR, SENDS_PER_DAY);
     if (cap) return { ok: false, error: cap };
@@ -482,7 +482,7 @@ export async function sendReply(input: {
 
     const settings = await runtime.store.loadSettings();
     const from = resolveSender(settings);
-    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL (or RESEND_FROM_EMAIL) on the server first." };
+    if (!from) return { ok: false, error: "No sender is configured: set BREVO_FROM_EMAIL on the server first." };
 
     const cap = await enforceSendCaps(["compose", "reply"], SENDS_PER_HOUR, SENDS_PER_DAY);
     if (cap) return { ok: false, error: cap };

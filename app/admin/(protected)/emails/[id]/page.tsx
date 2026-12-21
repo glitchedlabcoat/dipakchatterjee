@@ -4,10 +4,9 @@
 // interprets markup. The HTML view is sanitized on the server
 // (lib/email/sanitize.ts) and shown in a sandboxed iframe with remote
 // images removed. Authentication results (SPF/DKIM/DMARC) are shown when
-// the provider reports them (Resend does; Brevo's inbound parsing
-// doesn't, so those messages say the sender isn't verified), so a spoofed
-// sender is visible; nothing in the message is ever acted on
-// automatically.
+// stored; Brevo's inbound parsing doesn't report them, so its messages
+// say the sender isn't verified, which keeps a spoofed sender visible.
+// Nothing in the message is ever acted on automatically.
 
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -16,6 +15,7 @@ import { AlertTriangle, ArrowLeft, Paperclip, ShieldCheck } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
 import { emailPreviewDocument, htmlToText, sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { replyRecipient, type InboundAttachment } from "@/lib/email/inbound";
+import { displayedError } from "@/lib/email/history";
 import { isBrevoInboundId } from "@/lib/email/brevo-inbound";
 import EmailsHeader from "../EmailsHeader";
 import TrashButton from "../TrashButton";
@@ -79,7 +79,7 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
 
   const { data: replies } = await supabase
     .from("email_messages")
-    .select("id, status, created_at, last_error")
+    .select("id, status, created_at, last_error, provider_message_id")
     .eq("inbound_id", id)
     .order("created_at", { ascending: false })
     .limit(10);
@@ -95,7 +95,7 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
       <EmailsHeader
         active={trashed ? "trash" : "inbox"}
         title="Message"
-        description={`A message received through ${viaBrevo ? "Brevo" : "Resend"}.`}
+        description={viaBrevo ? "A message received through Brevo." : "A message received before the switch to Brevo."}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -163,7 +163,7 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
             <p className="text-xs text-ink-400 mt-2">
               {viaBrevo
                 ? "Attachments are not downloaded to this site and can't be opened here. If you need a file and trust the sender, ask them to send it to an address you read."
-                : "Attachments are not downloaded to this site. Open them from the Resend dashboard only if you trust the sender."}
+                : "Attachments are not downloaded to this site and can't be opened here."}
             </p>
           </div>
         )}
@@ -175,9 +175,8 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
           htmlDocument={sanitized ? emailPreviewDocument(sanitized.html) : null}
           blockedImages={sanitized?.blockedImages ?? 0}
           bodyStatus={message.body_status}
-          bodyError={message.body_error}
           truncated={message.body_truncated}
-          fullCopyNote={viaBrevo ? "The rest of the message wasn't kept." : "The full copy is in Resend."}
+          fullCopyNote={viaBrevo ? "The rest of the message wasn't kept." : "The rest of the message isn't available here."}
         />
       </div>
 
@@ -189,7 +188,7 @@ export default async function InboundMessagePage({ params }: { params: Promise<{
               <li key={r.id} className="flex flex-wrap items-center gap-2 text-xs text-ink-600">
                 <StatusBadge status={r.status} />
                 <span>{formatWhen(r.created_at)}</span>
-                {r.last_error && <span className="text-rust">{r.last_error}</span>}
+                {displayedError(r) && <span className="text-rust">{displayedError(r)}</span>}
               </li>
             ))}
           </ul>

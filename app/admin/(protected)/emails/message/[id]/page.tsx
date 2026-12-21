@@ -11,7 +11,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/utils/supabase/server";
-import { PROVIDER_LABEL, providerOfMessageId } from "@/lib/email/transport";
+import { acceptedLabel, displayedError } from "@/lib/email/history";
 import { draftRecipientsToInput, folderOf, messageTrashBlockedReason } from "@/lib/email/mailbox";
 import EmailsHeader from "../../EmailsHeader";
 import RetryButton from "../../settings/RetryButton";
@@ -30,12 +30,6 @@ const SECTION = {
   sent: { tab: "sent", href: "/admin/emails/sent", label: "Sent" },
   trash: { tab: "trash", href: "/admin/emails/trash", label: "Trashed" },
 } as const;
-
-/** Which provider took the message, read from the id it returned. */
-function acceptedLabel(providerMessageId: string | null): string {
-  const provider = providerOfMessageId(providerMessageId);
-  return provider ? `Accepted by ${PROVIDER_LABEL[provider]}` : "Accepted for delivery";
-}
 
 export default async function OutboundMessagePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -129,7 +123,7 @@ export default async function OutboundMessagePage({ params }: { params: Promise<
 
         {row.last_error && (
           <p className="text-sm text-rust break-words" role="status">
-            {row.last_error}
+            {displayedError(row)}
           </p>
         )}
         {folder === "outbox" && !canTrash && (

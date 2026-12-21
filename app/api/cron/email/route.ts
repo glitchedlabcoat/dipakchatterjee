@@ -1,9 +1,9 @@
 // app/api/cron/email/route.ts
 //
 // The email scheduler's entry point: queues a due reminder, sends due and
-// retryable messages, fetches pending inbound bodies, and applies log
-// retention (see lib/email/dispatch.ts). Every step is idempotent, so the
-// caller can fire it as often as it likes; every 15 minutes is enough.
+// safely retryable messages, and applies log retention (see
+// lib/email/dispatch.ts). Every step is idempotent, so the caller can
+// fire it as often as it likes; every 15 minutes is enough.
 //
 // This route is not a scheduler by itself. Something outside the web
 // process has to call it: the documented option is Supabase pg_cron +

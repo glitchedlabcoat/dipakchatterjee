@@ -27,10 +27,11 @@ import type { EmailKind, EmailStore } from "@/lib/email/store";
 export const RECEIPTS_PER_ADDRESS_PER_DAY = 3;
 export const RECEIPTS_PER_HOUR = 20;
 export const OFFICE_NOTIFICATIONS_PER_HOUR = 30;
-// Sized as half of Resend's free plan (100 emails a day), with the other
-// half left for the administrators' own sending (capped at 50 a day in
-// app/admin/(protected)/emails/actions.ts). Deliberately unchanged with
-// Brevo: a bigger provider quota is no reason to send more.
+// Sized as half of a 100-emails-a-day plan (the site's original email
+// allowance), with the other half left for the administrators' own
+// sending (capped at 50 a day in app/admin/(protected)/emails/actions.ts).
+// Deliberately unchanged with Brevo: a bigger provider quota is no reason
+// to send more.
 export const COMPLAINT_EMAILS_PER_DAY = 50;
 
 const COMPLAINT_EMAIL_KINDS: EmailKind[] = ["complaint_receipt", "office_notification"];

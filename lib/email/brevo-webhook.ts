@@ -53,8 +53,9 @@ const EVENT_STATUS: Record<string, EmailStatus> = {
 };
 
 // The id Brevo returns when it accepts a message (stored without angle
-// brackets, lib/email/brevo.ts): something@domain, no whitespace. Resend's
-// ids have no "@", so one provider's events can't touch the other's mail.
+// brackets, lib/email/brevo.ts): something@domain, no whitespace. Ids of
+// messages the previous email provider accepted have no "@", so Brevo's
+// events can never touch them.
 const BREVO_MESSAGE_ID_RE = /^[^\s<>@"]{1,200}@[A-Za-z0-9.-]{1,200}$/;
 
 function sameSecret(given: string, token: string): boolean {
@@ -98,7 +99,6 @@ export function parseBrevoEvent(value: unknown): DeliveryUpdate | null {
     : null;
 
   return {
-    provider: "Brevo",
     providerId,
     status: EVENT_STATUS[name],
     eventName: name.replace(/_/g, " "),

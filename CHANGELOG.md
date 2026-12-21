@@ -5,15 +5,45 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.25.0] - 2026-12-21
+
+Brevo is now the site's only email provider: receipts, office notifications, reminders, New Message, Reply, test emails, the admin login code, delivery reports and (once switched on) the Inbox. The previous email provider's client, webhook route, signature check, received-mail download and settings are gone, and nothing falls back to them. Without `BREVO_API_KEY` and `BREVO_FROM_EMAIL` nothing is sent and the login code fails closed in production. Not deployed: it goes live after the privacy wording is approved and the cutover checklist in `docs/email-system.md` is followed. No migration.
+
+### Added
+
+- **`lib/email/history.ts`:** `acceptedLabel()` and `displayedError()` describe messages the previous email provider accepted in neutral words.
+- **Inbound log line:** `/api/webhooks/brevo/inbound` writes one fixed line per refused or authenticated request (counts only; never the payload, an address or the token), for the token check before receiving is switched on.
+
+### Changed
+
+- **Brevo only** (`lib/email/transport.ts`, `config.ts`, `runtime.ts`):
+  - `getSender()` returns the Brevo sender while `BREVO_API_KEY` is set, otherwise `null`.
+  - `BREVO_FROM_EMAIL` is required; there is no fallback sender.
+  - `ProviderStatus` has six fields: `apiKeyConfigured`, `defaultSender`, `verifiedDomain`, `webhookConfigured`, `cronConfigured`, `inboundEnabled`.
+- **Removed:** the previous provider's client, webhook route and `lib/email/webhook-signature.ts`; the received-mail download (`fetchInboundBody`, the scheduler step, `inboundBodiesFetched` in the cron report, `listInboundIdsNeedingBody` in the store).
+- **Login code:** sent through `getSender()`; fails closed as before. `NEW_CODE_COOLDOWN_MS`; the verify screen's button reads "Send a new code".
+- **Admin pages:** Settings, Inbox, Sent, Outbox and the message pages show Brevo only; older messages read "Accepted by the previous email provider".
+- **Docs:** `docs/email-system.md` rewritten for Brevo only, with a cutover checklist, the inbound token check and retiring the previous provider. `.env.example` lists only the `BREVO_*` email variables. Older changelog entries, the stored SEO audit report and the email migration's comments use neutral wording.
+- **Privacy notice:** wording that names Brevo for sending and receiving is drafted; it needs Mr. Dipak's approval before it is published.
+
+### Security
+
+- **Duplicate protection is unconditional:** only fresh rows and definite refusals are sent automatically. A result marked `outcomeUnknown` is never retried, even if a sender calls it retryable.
+- **Retry clears `provider_message_id`,** so a late report about the earlier attempt can't change the new one.
+
+### Verification
+
+- `npm test` (Brevo and Supabase mocked), `tsc --noEmit`, `eslint` and `next build`; see the release notes in the session record. A scan of the working tree finds no remaining mention of the previous provider's name or settings.
+
 ## [v1.24.0] - 2026-12-21
 
-All of the site's email can now go through Brevo instead of Resend: receipts, office notifications, reminders, New Message, Reply, test emails and the admin login code, and the dashboard Inbox can receive through Brevo's inbound parsing. Nothing changes until `BREVO_API_KEY` is set on Render (and, for receiving, `BREVO_INBOUND_ENABLED=true` with the receiving subdomain's MX records). Until then Resend sends, as before, and unsetting the key later rolls back. No migration.
+All of the site's email can now go through Brevo instead of the previous email provider: receipts, office notifications, reminders, New Message, Reply, test emails and the admin login code, and the dashboard Inbox can receive through Brevo's inbound parsing. Nothing changes until `BREVO_API_KEY` is set on Render (and, for receiving, `BREVO_INBOUND_ENABLED=true` with the receiving subdomain's MX records). Until then the previous email provider sends, as before, and unsetting the key later rolls back. No migration.
 
 ### Added
 
 - **Provider selection** (`lib/email/transport.ts`):
   - `BREVO_API_KEY` set → Brevo.
-  - Otherwise `RESEND_API_KEY` → Resend, as a rollback.
+  - Otherwise the previous provider's API key → the previous email provider, as a rollback.
   - Otherwise nothing is sent. Providers never switch by themselves.
 - **Brevo client** (`lib/email/brevo.ts`): `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header and a 10 s timeout.
   - **Retryable:** 429 and never-connected errors.
@@ -33,21 +63,21 @@ All of the site's email can now go through Brevo instead of Resend: receipts, of
   - **Validation:** addresses, names and subject cleaned, a strict Message-ID, bodies capped, `received_at` = arrival time.
   - **Storage:** through the shared `ingestReceived()`. Only mail for the site's domain or its subdomains, To plus envelope Recipients. Stored once per Brevo `Uuid` (`brevo_<uuid>`, or a hash of the Message-ID). The body arrives inline and is never downloaded.
   - **Attachments:** metadata only; download tokens are never stored.
-  - **Switches:** separate. `RESEND_INBOUND_ENABLED` now only governs Resend's `email.received`.
-- **Config:** `BREVO_API_KEY`, `BREVO_FROM_EMAIL` (falls back to `RESEND_FROM_EMAIL`'s address), `BREVO_WEBHOOK_TOKEN` and `BREVO_INBOUND_ENABLED`.
+  - **Switches:** separate. The previous provider's inbox switch now only governs the previous provider's `email.received`.
+- **Config:** `BREVO_API_KEY`, `BREVO_FROM_EMAIL` (falls back to the previous provider's sender variable's address), `BREVO_WEBHOOK_TOKEN` and `BREVO_INBOUND_ENABLED`.
 
 ### Changed
 
 - **Outbox duplicate safety without idempotency** (Brevo documents none):
   - **Sent automatically:** only fresh rows, and rows whose last attempt definitely wasn't accepted.
-  - **Marked failed, with an explanation:** unknown outcomes, interrupted sends, and rows Resend attempted before the switch.
+  - **Marked failed, with an explanation:** unknown outcomes, interrupted sends, and rows the previous email provider attempted before the switch.
   - **Resent only by** an administrator's Retry.
 - **Admin login code:** sent through the active provider, never queued.
   - **Failures:** it fails closed on any provider error.
   - **Production without a provider:** it fails closed without printing the code.
   - **Logs:** the provider and error type only, never the address, code or key.
 - **Admin wording:**
-  - "Accepted for delivery" replaces "Accepted by Resend".
+  - "Accepted for delivery" replaces "Accepted by" plus the previous provider's name.
   - Settings shows the active provider and its delivery-report setting.
   - The test email and each sent message name the provider.
   - The Outbox explains Retry for unknown outcomes.
@@ -55,15 +85,15 @@ All of the site's email can now go through Brevo instead of Resend: receipts, of
   - A received message with no SPF/DKIM/DMARC results shows "Sender not verified" instead of nothing.
 - **Delivery status code:** the forward-only update is now one shared function, `applyDeliveryUpdate()` in `lib/email/inbound.ts`.
 - **Docs:**
-  - `docs/email-system.md` gains "Email provider: Brevo" (setup, webhook creation, receiving through Brevo, rollback, retiring Resend).
+  - `docs/email-system.md` gains "Email provider: Brevo" (setup, webhook creation, receiving through Brevo, rollback, retiring the previous email provider).
   - `.env.example` documents the `BREVO_*` variables.
 - **Kept as they were:**
   - **Caps:** unchanged.
-  - **Privacy notice:** still names Resend; wording that names Brevo awaits approval.
+  - **Privacy notice:** still names the previous email provider; wording that names Brevo awaits approval.
 
 ### Security
 
-- **Resend webhook:** event types named after built-in object properties (`constructor`, `toString`) no longer count as delivery events. The lookup now uses `Object.hasOwn`; only a signed Resend request could have sent one.
+- **The previous provider's webhook:** event types named after built-in object properties (`constructor`, `toString`) no longer count as delivery events. The lookup now uses `Object.hasOwn`; only a signed request from the previous provider could have sent one.
 
 ## [v1.23.0] - 2026-12-21
 
@@ -286,15 +316,15 @@ Posts: "View More" on the public archive, Delete Post / View on Site on the post
 
 ## [v1.19.0] - 2026-10-18
 
-Email system and the admin **Emails** section, built on the existing stack (Render, Supabase, Resend REST API, no SDK) on top of v1.18.1. Not live until the database migration is applied and the Resend settings are in place (see `docs/email-system.md`); without the migration the site works as before and the Emails pages say so.
+Email system and the admin **Emails** section, built on the existing stack (Render, Supabase, the previous provider's REST API, no SDK) on top of v1.18.1. Not live until the database migration is applied and the previous provider's settings are in place (see `docs/email-system.md`); without the migration the site works as before and the Emails pages say so.
 
 ### Added
 
 - **Emails section** (`/admin/emails`, sidebar "Emails") with six sections:
-  - **Inbox:** mail received through Resend, with search, an unread filter, and a safe message view (plain text by default; sanitised HTML only in a sandboxed frame without scripts; SPF/DKIM/DMARC result; attachments listed, never downloaded). Reply, mark unread, Move to Trashed. **Off for now:** receiving is turned off (see Security), so the Inbox says so and stays empty.
+  - **Inbox:** mail received through the previous email provider, with search, an unread filter, and a safe message view (plain text by default; sanitised HTML only in a sandboxed frame without scripts; SPF/DKIM/DMARC result; attachments listed, never downloaded). Reply, mark unread, Move to Trashed. **Off for now:** receiving is turned off (see Security), so the Inbox says so and stays empty.
   - **Drafts:** Save draft stores the message in the database, so it survives reloads, other browsers and redeploys; reopening resumes it in New Message. A save from an older tab is refused instead of overwriting newer text.
-  - **Outbox:** an administrator's messages, replies and test emails that Resend hasn't accepted yet (queued, sending, failed, not sent), with the error, attempts, the next try, and Retry.
-  - **Sent:** messages Resend accepted, with the latest delivery report from the webhook (Accepted by Resend → Delivered, Delayed, Bounced, Marked as spam, Suppressed or Failed).
+  - **Outbox:** an administrator's messages, replies and test emails that the previous email provider hasn't accepted yet (queued, sending, failed, not sent), with the error, attempts, the next try, and Retry.
+  - **Sent:** messages the previous email provider accepted, with the latest delivery report from the webhook (Accepted by the previous email provider → Delivered, Delayed, Bounced, Marked as spam, Suppressed or Failed).
   - **Trashed:** soft delete for received mail, drafts and sent or failed messages; Restore puts each back where it came from. Nothing is deleted, and a message still queued or sending can't be trashed.
   - **New Message:** To (up to 10, validated and de-duplicated), Subject (200), plain-text Message (20,000); Send, Save draft, Discard.
   - Settings (sender, reply-to, notification recipient, toggles, reminder schedule, provider and scheduler status, test email to yourself) is a secondary link; its history now lists system emails only.
@@ -303,28 +333,28 @@ Email system and the admin **Emails** section, built on the existing stack (Rend
 - **Reminders** about unresolved complaints (daily, weekly, monthly, every N days or months; any timezone, default Asia/Kolkata), at most one per occurrence, never a backlog.
 - **Outbox and delivery log** (`email_messages`): every email is written to the database before it is sent, with `Idempotency-Key` = its unique dedupe key; compare-and-set claims; byte-identical retries at 1 min, 5 min, 30 min, 2 h and 6 h within 23 hours; receipts and notifications sent in `after()` so a complaint never waits on, or fails because of, email.
 - **`/api/cron/email`** (`Authorization: Bearer <CRON_SECRET>`, 404 while unset): reminder, due sends and retries, pending inbound bodies, retention, heartbeat.
-- **`/api/webhooks/resend`:** Svix signature over the raw body (5-minute tolerance, constant-time), 256 KB limit, 404 while `RESEND_WEBHOOK_SECRET` is unset; delivery events never move a status backwards; `email.received` (only while receiving is turned on) stored once per Resend id, only for the site's own domain, then its body fetched with bounded sizes.
+- **The previous provider's webhook route:** HMAC signature check over the raw body (5-minute tolerance, constant-time), 256 KB limit, 404 while the previous provider's webhook secret is unset; delivery events never move a status backwards; `email.received` (only while receiving is turned on) stored once per the previous provider's id, only for the site's own domain, then its body fetched with bounded sizes.
 - `supabase/migrations/20261017000000_email_system.sql` (additive, idempotent, **not applied**): `email_settings`, `email_messages` (incl. `draft` status, `queued_at`, `trashed_at`/`trashed_by`), `email_inbound` (incl. `trashed_at`/`trashed_by`), select-only RLS via `is_admin()`, no write policies. Re-runnable, including over the 2026-10-17 draft of the file. `supabase/snippets/email-scheduler-pg-cron.sql`: an optional free pg_cron scheduler (not applied).
 - `docs/email-system.md` (runbook) and `lib/email/mailbox.ts` (the section rules shared by pages, actions and tests).
 
 ### Security
 
 - **Access:** every dashboard administrator (any profile, role ADMIN or USER) has full access to the Emails section; every server action checks `requireAdmin()` itself; the database's read policies use the same rule; nobody without a profile can read or do anything. No Emails code uses the owner-only guard.
-- **Exactly once:** a composition is one email however often Send is pressed, by however many administrators: unique dedupe key = Resend idempotency key, and sending a draft is a compare-and-set from `draft` to `pending`. A trashed message is never sent, even by a stale Retry.
+- **Exactly once:** a composition is one email however often Send is pressed, by however many administrators: unique dedupe key = the previous provider's idempotency key, and sending a draft is a compare-and-set from `draft` to `pending`. A trashed message is never sent, even by a stale Retry.
 - **No relay:** the sender is fixed server-side to the verified domain; 20 sends an hour and 50 a day across all administrators, counted when a message enters the Outbox (drafts can't be stockpiled past the limit); test emails only to the signed-in administrator's own address.
 - Received HTML is sanitised (scripts, forms, styles, event handlers, CSS `url()`, remote images and `javascript:` links removed) and shown without scripts or same-origin access. Message bodies the office sent are shown as escaped plain text.
 - Secrets live only in Render environment variables; the UI shows only whether each is set. Logs and activity-log entries carry ids, statuses and counts, not addresses or content.
 - **Public form rate limits key on the visitor's real address** (2026-09-26 audit S1). The complaint limit (5 an hour) and the attachment upload-URL limit (30 an hour) used the leftmost `X-Forwarded-For` entry, which a visitor can set to anything: a probe of production on 2026-10-18 showed a forged value arriving in front of the real chain on both hosts. Both now use `CF-Connecting-IP` (`lib/client-ip.ts`), which Cloudflare sets on every request to Render and refuses from the visitor (error 1000); IPv6 is limited per /64. The temporary `GET /api/debug-client-ip` diagnostic is removed.
-- **Complaints can't be used to flood the office or use up the Resend quota:** office notifications are capped at 30 an hour, and receipts plus notifications at 50 per 24 hours (half of Resend's free 100 a day, leaving the rest for the administrators' own 50-a-day limit), on top of the receipt caps. A capped email is logged as skipped with its reason; the complaint is always saved. Skipped rows no longer count toward any sending cap, so notifications logged while no recipient was set can't block receipts.
-- **Receiving is turned off** unless `RESEND_INBOUND_ENABLED=true`: after the signature check, the webhook acknowledges `email.received` and drops it, so nothing is stored and nothing is fetched from Resend. Delivery reports are unaffected.
+- **Complaints can't be used to flood the office or use up the previous provider's quota:** office notifications are capped at 30 an hour, and receipts plus notifications at 50 per 24 hours (half of the previous provider's free 100 a day, leaving the rest for the administrators' own 50-a-day limit), on top of the receipt caps. A capped email is logged as skipped with its reason; the complaint is always saved. Skipped rows no longer count toward any sending cap, so notifications logged while no recipient was set can't block receipts.
+- **Receiving is turned off** unless the previous provider's inbox switch set to true: after the signature check, the webhook acknowledges `email.received` and drops it, so nothing is stored and nothing is fetched from the previous email provider. Delivery reports are unaffected.
 
 ### Changed
 
-- `/privacy` (last updated 18 October 2026) describes the email field, the receipt, Resend as a processor, and that email exchanged with the office is kept up to a year. **Needs Mr. Dipak's approval before go-live.**
+- `/privacy` (last updated 18 October 2026) describes the email field, the receipt, the previous email provider as a processor, and that email exchanged with the office is kept up to a year. **Needs Mr. Dipak's approval before go-live.**
 - Complaint form consent now says "contact details" instead of "phone number".
 - Admin complaint detail shows the citizen's email as a mailto link; `/admin/complaints?complaint=<uuid>` opens that complaint, or says it's no longer available.
 - Retention: system emails 90 days; an administrator's sent messages and replies 365 days, like received mail; drafts never; trashing doesn't change it.
-- `.env.example`: Email (Resend) section with `RESEND_WEBHOOK_SECRET` and `RESEND_INBOUND_ENABLED`; `CRON_SECRET` also drives `/api/cron/email`.
+- `.env.example`: Email (the previous email provider) section with the previous provider's webhook secret and the previous provider's inbox switch; `CRON_SECRET` also drives `/api/cron/email`.
 - New dependency `sanitize-html` 2.18.0 (pinned) and `@types/sanitize-html`; `npm audit --omit=dev`: 0 vulnerabilities.
 
 ### Fixed
@@ -334,11 +364,11 @@ Email system and the admin **Emails** section, built on the existing stack (Rend
 ### Tests
 
 - `npm test`: 98 `node:test` tests (68 earlier, updated where access rules changed on purpose, plus 21 for drafts, concurrency, exactly-once sending, Outbox failure and retry, Trashed, retention and authorization of every action, plus 9 for the visitor-address key, the complaint-email caps and receiving off).
-- The migration on a disposable Postgres (PGlite): 14/14. End-to-end against the production build with mock Supabase and Resend: 18/18. Headless Edge: 4/4 (every section, desktop and phone, no CSP violations; draft persistence across a reload; sandboxed received HTML; Trash and Restore). The 2026-09-28 smoke suite passes (12, 0 failed), now including its X-Forwarded-For rotation test, a known failure until this release. Checks for the abuse fixes against the production build, with receiving off as on Render: 5/5 (both rate limits hold under a forged X-Forwarded-For, notifications stop at 30 an hour with every complaint saved, received mail dropped, the diagnostic route gone).
+- The migration on a disposable Postgres (PGlite): 14/14. End-to-end against the production build with mock Supabase and the previous email provider: 18/18. Headless Edge: 4/4 (every section, desktop and phone, no CSP violations; draft persistence across a reload; sandboxed received HTML; Trash and Restore). The 2026-09-28 smoke suite passes (12, 0 failed), now including its X-Forwarded-For rotation test, a known failure until this release. Checks for the abuse fixes against the production build, with receiving off as on Render: 5/5 (both rate limits hold under a forged X-Forwarded-For, notifications stop at 30 an hour with every complaint saved, received mail dropped, the diagnostic route gone).
 
 ### Files Changed
 
-- `lib/email/` (new, 16 files incl. `mailbox.ts`), `app/api/cron/email/route.ts`, `app/api/webhooks/resend/route.ts`
+- `lib/email/` (new, 16 files incl. `mailbox.ts`), `app/api/cron/email/route.ts`, the previous provider's webhook route (removed in v1.25.0)
 - `app/admin/(protected)/emails/` (new): `actions.ts`, `shared.tsx`, `EmailsHeader.tsx`, `MessageList.tsx`, `TrashButton.tsx`, `page.tsx`, `[id]/`, `drafts/`, `outbox/`, `sent/`, `trash/`, `message/[id]/`, `new/`, `settings/`
 - `app/(site)/complaints/actions.ts`, `components/complaints/ComplaintForm.tsx`, `app/(site)/privacy/page.tsx`
 - `lib/client-ip.ts` (new), `app/api/complaints/upload-url/route.ts`; `app/api/debug-client-ip/route.ts` (deleted)
@@ -385,7 +415,7 @@ Open ledger for anything else shipped later today — appended here rather than 
 
 - `Strict-Transport-Security: max-age=31536000` added to every response (`next.config.ts`); no `includeSubDomains`.
 - `/api/cron/purge-complaints` now returns 404 while `CRON_SECRET` is unset instead of running open. Every call was a service-role Supabase query anyone could trigger; nothing schedules it, and the admin complaints page still purges expired complaints on every load.
-- `lib/otp-login.ts`: with 2FA on and Resend unconfigured, production now refuses to issue a login code instead of printing it to the server log (local development still prints it).
+- `lib/otp-login.ts`: with 2FA on and the previous email provider unconfigured, production now refuses to issue a login code instead of printing it to the server log (local development still prints it).
 
 ### Removed
 
@@ -393,7 +423,7 @@ Open ledger for anything else shipped later today — appended here rather than 
 
 ### Changed
 
-- `.env.example` rewritten: every variable the code reads, each tagged `[LOCAL + RENDER]`, `[RENDER ONLY]` or `[OPTIONAL]`, with a checklist at the top; documents `HOSTNAME`, the sender format for `RESEND_FROM_EMAIL`, the new cron behaviour, and corrects the 2FA comment (OTP is no longer skipped when no provider is set). Discord section removed.
+- `.env.example` rewritten: every variable the code reads, each tagged `[LOCAL + RENDER]`, `[RENDER ONLY]` or `[OPTIONAL]`, with a checklist at the top; documents `HOSTNAME`, the sender format for the previous provider's sender variable, the new cron behaviour, and corrects the 2FA comment (OTP is no longer skipped when no provider is set). Discord section removed.
 
 ### Files Changed
 

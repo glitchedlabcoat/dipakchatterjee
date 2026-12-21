@@ -34,7 +34,6 @@ function fresh(enabled = true) {
   process.env.BREVO_WEBHOOK_TOKEN = TOKEN;
   if (enabled) process.env.BREVO_INBOUND_ENABLED = "true";
   else delete process.env.BREVO_INBOUND_ENABLED;
-  delete process.env.RESEND_INBOUND_ENABLED;
   return store;
 }
 
@@ -133,7 +132,7 @@ test("a received message is stored once, with its body, and attachments as metad
   // Brevo retrying the same delivery doesn't store it twice.
   assert.deepEqual(await (await post({ items: [item()] })).json(), { ok: true, stored: 0, duplicate: 1, ignored: 0 });
   assert.equal(rows(store).length, 1);
-  assert.deepEqual(await store.listInboundIdsNeedingBody(10, 5), [], "never queued for a body download");
+  assert.equal(rows(store)[0].body_status, "fetched", "the body came with the webhook; nothing is downloaded later");
 });
 
 test("only mail for the site's domain is kept; a Bcc'd copy counts through Recipients", async () => {
@@ -232,13 +231,43 @@ test("nothing from the payload or the token reaches the logs", async () => {
   }
 });
 
-test("receiving flags are separate: Brevo's switch doesn't turn on Resend's receiving", () => {
+test("receiving is on only when BREVO_INBOUND_ENABLED is exactly 'true'", () => {
   fresh(true);
-  assert.equal(config.isBrevoInboundEnabled(), true);
-  assert.equal(config.isResendInboundEnabled(), false);
   assert.equal(config.isInboundEnabled(), true);
-  assert.equal(config.getProviderStatus().inboundProvider, "brevo");
+  assert.equal(config.getProviderStatus().inboundEnabled, true);
+  for (const value of ["TRUE", "1", "yes", " "]) {
+    process.env.BREVO_INBOUND_ENABLED = value;
+    assert.equal(config.isInboundEnabled(), false, value);
+  }
   fresh(false);
   assert.equal(config.isInboundEnabled(), false);
-  assert.equal(config.getProviderStatus().inboundProvider, null);
+  assert.equal(config.getProviderStatus().inboundEnabled, false);
+});
+
+test("each request leaves one fixed log line (no payload, address or token), so the token can be checked before receiving is on", async () => {
+  const capture = async (run: () => Promise<unknown>) => {
+    const lines: string[] = [];
+    const original = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+    console.error = console.warn = console.log = console.info = (...args: unknown[]) => {
+      lines.push(args.map(String).join(" "));
+    };
+    try {
+      await run();
+    } finally {
+      Object.assign(console, original);
+    }
+    return lines;
+  };
+
+  fresh(false);
+  assert.deepEqual(await capture(() => post({ items: [item()] }, { token: "wrong" })), [
+    "[brevo-inbound] 401: the webhook token was missing or wrong; nothing stored",
+  ]);
+  assert.deepEqual(await capture(() => post({ items: [item()] })), [
+    "[brevo-inbound] token verified; receiving is off (BREVO_INBOUND_ENABLED), so nothing was stored",
+  ]);
+  fresh(true);
+  assert.deepEqual(await capture(() => post({ items: [item(), item({ From: null })] })), [
+    "[brevo-inbound] token verified; stored 1, duplicate 0, ignored 1",
+  ]);
 });

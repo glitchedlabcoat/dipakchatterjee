@@ -283,13 +283,6 @@ export class MemoryStore implements EmailStore {
     return structuredClone(next);
   }
 
-  async listInboundIdsNeedingBody(limit: number, maxAttempts: number) {
-    return [...this.inbound.values()]
-      .filter((r) => r.body_status === "pending" && r.body_fetch_attempts < maxAttempts)
-      .slice(0, limit)
-      .map((r) => r.id);
-  }
-
   async markSchedulerRun(nowIso: string) {
     this.schedulerRuns.push(nowIso);
     this.settings.schedulerLastRunAt = nowIso;

@@ -11,19 +11,19 @@ import { useEffect, useState } from "react";
 import { ShieldCheck, Loader2 } from "lucide-react";
 import { requestLoginOtp, verifyLoginOtp } from "@/app/admin/login/actions";
 
-const RESEND_COOLDOWN_SECONDS = 30;
+const NEW_CODE_COOLDOWN_SECONDS = 30;
 
 export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName: string; brandSubtitle: string }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
+  const [newCodeCooldown, setNewCodeCooldown] = useState(0);
 
   useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => setResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    if (newCodeCooldown <= 0) return;
+    const timer = setInterval(() => setNewCodeCooldown((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(timer);
-  }, [resendCooldown]);
+  }, [newCodeCooldown]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,8 +47,8 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
     }
   }
 
-  async function handleResend() {
-    if (resendCooldown > 0) return;
+  async function handleNewCode() {
+    if (newCodeCooldown > 0) return;
     setError(null);
     setLoading(true);
     try {
@@ -59,13 +59,13 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
         return;
       }
       if (result.step === "cooldown") {
-        setResendCooldown(result.retryAfterSeconds);
+        setNewCodeCooldown(result.retryAfterSeconds);
         setError(`Please wait ${result.retryAfterSeconds}s before requesting another code.`);
         return;
       }
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setNewCodeCooldown(NEW_CODE_COOLDOWN_SECONDS);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not resend the code.");
+      setError(err instanceof Error ? err.message : "Could not send a new code.");
     } finally {
       setLoading(false);
     }
@@ -123,11 +123,11 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
 
           <button
             type="button"
-            onClick={handleResend}
-            disabled={loading || resendCooldown > 0}
+            onClick={handleNewCode}
+            disabled={loading || newCodeCooldown > 0}
             className="w-full text-xs font-semibold text-ink-400 hover:text-navy-900 disabled:opacity-60 disabled:hover:text-ink-400"
           >
-            {resendCooldown > 0 ? `Resend code in ${resendCooldown}s` : "Resend code"}
+            {newCodeCooldown > 0 ? `Send a new code in ${newCodeCooldown}s` : "Send a new code"}
           </button>
         </form>
 

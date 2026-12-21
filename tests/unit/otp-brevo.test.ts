@@ -1,5 +1,5 @@
 // The admin login code (2FA) delivered through Brevo: what is sent, the
-// resend cooldown, expiry, attempts and one-time use, and that a provider
+// new-code cooldown, expiry, attempts and one-time use, and that a provider
 // failure fails closed without leaking the code, the address or the key.
 // Supabase is a tiny in-memory stand-in; fetch is mocked, so nothing
 // reaches Brevo.
@@ -76,7 +76,6 @@ function reset(userId: string) {
   answer = () => new Response(JSON.stringify({ messageId: "<otp@smtp-relay.mailin.fr>" }), { status: 201 });
   process.env.BREVO_API_KEY = KEY;
   process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
-  delete process.env.RESEND_API_KEY;
 }
 
 function codeFrom(subject: string): string {
@@ -163,5 +162,26 @@ test("in production with no provider configured, login fails closed and the code
     env.NODE_ENV = nodeEnv;
   }
   assert.equal(sent.length, 0);
+  assert.ok(!/login code is: \d/.test(lines.join("\n")));
+});
+
+test("in production with a Brevo key but no BREVO_FROM_EMAIL, login also fails closed and nothing is sent", async () => {
+  reset("u7");
+  delete process.env.BREVO_FROM_EMAIL;
+  const env = process.env as Record<string, string | undefined>;
+  const nodeEnv = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  const lines: string[] = [];
+  const original = { error: console.error, warn: console.warn, log: console.log };
+  console.error = console.warn = console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  try {
+    await assert.rejects(requestLoginOtp("u7"), /not configured/);
+  } finally {
+    Object.assign(console, original);
+    env.NODE_ENV = nodeEnv;
+  }
+  assert.equal(sent.length, 0, "no request reaches Brevo, or anywhere else");
   assert.ok(!/login code is: \d/.test(lines.join("\n")));
 });

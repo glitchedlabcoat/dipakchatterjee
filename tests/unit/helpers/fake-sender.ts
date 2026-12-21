@@ -1,20 +1,19 @@
 // tests/unit/helpers/fake-sender.ts
 //
-// Stands in for Resend: records every call (payload + idempotency key) and
-// answers from a scripted queue. Like Resend, it collapses a repeat of the
-// same idempotency key with an identical payload into the first result,
-// and rejects the same key with a different payload (409).
+// Stands in for Brevo: records every call and answers from a scripted
+// queue. Like Brevo, it has no duplicate protection: every accepted call
+// is an email a recipient gets, so `delivered` counts real deliveries and
+// a test can prove a message never arrives twice.
 
-import type { OutgoingEmail, SendResult } from "@/lib/email/resend";
+import type { OutgoingEmail, SendResult } from "@/lib/email/transport";
 
-export type SentCall = { email: OutgoingEmail; key: string };
+export type SentCall = { email: OutgoingEmail };
 
 export class FakeSender {
   calls: SentCall[] = [];
-  /** Accepted sends, after idempotency collapsing: what a recipient would get. */
+  /** Accepted sends: what a recipient would get. */
   delivered: SentCall[] = [];
   private script: SendResult[] = [];
-  private seen = new Map<string, { payload: string; result: SendResult }>();
   private counter = 0;
   /** Optional hook run before answering (e.g. to interleave a concurrent call). */
   beforeAnswer?: () => Promise<void>;
@@ -25,38 +24,40 @@ export class FakeSender {
     return this;
   }
 
-  send = async (email: OutgoingEmail, key: string): Promise<SendResult> => {
-    this.calls.push({ email, key });
+  send = async (email: OutgoingEmail): Promise<SendResult> => {
+    this.calls.push({ email });
     if (this.beforeAnswer) await this.beforeAnswer();
-    const payload = JSON.stringify(email);
-    const prior = this.seen.get(key);
-    if (prior) {
-      if (prior.payload !== payload) {
-        return { ok: false, retryable: false, outcomeUnknown: false, status: 409, code: "invalid_idempotent_request", message: "payload changed" };
-      }
-      if (prior.result.ok) return prior.result;
-    }
-    const result = this.script.shift() ?? { ok: true as const, id: `re_${++this.counter}` };
-    if (result.ok) this.delivered.push({ email, key });
-    this.seen.set(key, { payload, result });
+    const result = this.script.shift() ?? { ok: true as const, id: `20261221.${++this.counter}@smtp-relay.mailin.fr` };
+    if (result.ok) this.delivered.push({ email });
     return result;
   };
 }
 
+/** A definite refusal (rate limit): nothing was sent, so a retry can't duplicate it. */
 export const transientError: SendResult = {
   ok: false,
   retryable: true,
+  outcomeUnknown: false,
+  status: 429,
+  code: "too_many_requests",
+  message: "Brevo rate limit reached",
+};
+
+/** A 5xx: Brevo may or may not have accepted the message. */
+export const unknownOutcomeError: SendResult = {
+  ok: false,
+  retryable: false,
   outcomeUnknown: true,
   status: 500,
-  code: "application_error",
-  message: "Resend had a problem",
+  code: "internal_error",
+  message: "Brevo had a problem",
 };
 
 export const permanentError: SendResult = {
   ok: false,
   retryable: false,
   outcomeUnknown: false,
-  status: 422,
-  code: "validation_error",
+  status: 400,
+  code: "invalid_parameter",
   message: "Invalid `to` field",
 };

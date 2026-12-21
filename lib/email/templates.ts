@@ -355,7 +355,7 @@ export function renderTestEmail(opts: {
   brandName: string;
   sentAt: Date;
   timeZone: string;
-  /** The provider sending it ("Brevo", "Resend"), named so the test proves which one works. */
+  /** The provider sending it ("Brevo"), named so the test shows which one works. */
   providerName?: string | null;
 }): RenderedEmail {
   const when = formatInZone(opts.sentAt.getTime(), opts.timeZone);

@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { mockModule } from "@/tests/unit/helpers/mock-module";
 import type { OutgoingEmail, SendResult } from "@/lib/email/transport";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
 
@@ -30,16 +30,13 @@ class FakeBrevo {
 type Runtime = {
   store: InstanceType<typeof MemoryStore>;
   send: FakeBrevo["send"] | null;
-  provider: "brevo";
-  idempotentRetries: false;
-  fetchReceived: null;
 };
 let runtime: Runtime;
 let brevo: FakeBrevo;
 function fresh() {
   const store = new MemoryStore({ settings: { officeNotificationEmail: "dipak@example.org" } });
   brevo = new FakeBrevo();
-  runtime = { store, send: brevo.send, provider: "brevo", idempotentRetries: false, fetchReceived: null };
+  runtime = { store, send: brevo.send };
   return store;
 }
 fresh();

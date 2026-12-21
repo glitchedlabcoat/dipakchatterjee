@@ -48,14 +48,99 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.25.0",
+    date: "2026-12-21",
+    title: "Brevo is now the website's only email service",
+    simple: {
+      summary: [
+        "All of the website's email now goes only through Brevo: complaint receipts, office notifications, reminders, messages and replies written in the dashboard, test emails, the sign-in code, delivery reports and, once it is switched on, email received in the Inbox. The previous email provider is no longer used anywhere, and nothing falls back to it.",
+        "If Brevo isn't set up on Render (BREVO_API_KEY and BREVO_FROM_EMAIL), no email is sent: messages are recorded as \"Not sent\" with the reason, and the sign-in code can't be sent, so signing in waits until Brevo is set up. It is never skipped.",
+        "Messages sent before the switch are described as \"Accepted by the previous email provider\" in the Emails section, and a report stored for them shows as \"Reported by the previous email provider.\"",
+        "On the sign-in code screen, the button that asks for another code now reads \"Send a new code\".",
+        "Pressing Retry on a failed email now forgets the earlier attempt, so a late delivery report about that attempt can't change the new one.",
+        "For checking receiving safely, each request to the receiving address now leaves one short line in the server log (never the message, an address or the token).",
+        "The sending limits stay the same.",
+      ],
+      tutorial: [
+        "This version is not live yet. It goes live only after Mr. Dipak approves the privacy notice wording that names Brevo.",
+        "Before it goes live: set BREVO_API_KEY, BREVO_FROM_EMAIL and BREVO_WEBHOOK_TOKEN on Render, then check that a test email (Emails → Settings) and the sign-in code arrive. The version that is live now already uses Brevo once its key is set.",
+        "Wait until nothing is queued or being sent in Outbox and Settings → System email history, then deploy.",
+        "After it goes live, check the test email and sign-in code again, then remove the previous provider's settings from Render (steps in docs/email-system.md, \"Cutover to Brevo only\").",
+        "To receive email in the Inbox, follow \"Receiving through Brevo\" in docs/email-system.md, including the token check before switching receiving on.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "v1.24.0 added Brevo but kept the previous email provider as a rollback, used whenever BREVO_API_KEY was unset, with its own client, webhook route and signature check, received-mail download and settings. The owner asked for Brevo to be the only provider, with no fallback and no remaining references in the application, its documentation or its changelog.",
+      changes: [
+        {
+          type: "changed",
+          text: "Brevo only. lib/email/transport.ts: getSender() returns the Brevo sender while BREVO_API_KEY is set, otherwise null (nothing is sent); no provider choice, no fallback, no idempotency-key parameter (Brevo has none). lib/email/config.ts reads only BREVO_API_KEY, BREVO_FROM_EMAIL (now required, no fallback sender), BREVO_WEBHOOK_TOKEN, BREVO_INBOUND_ENABLED and CRON_SECRET; ProviderStatus has six fields. Removed the previous provider's client, its webhook route and signature check, and the received-mail download (Brevo delivers bodies inline): the scheduler loses that step and its report loses inboundBodiesFetched; the store loses listInboundIdsNeedingBody. No migration.",
+          files: [
+            "lib/email/transport.ts",
+            "lib/email/config.ts",
+            "lib/email/runtime.ts",
+            "lib/email/dispatch.ts",
+            "lib/email/inbound.ts",
+            "lib/email/store.ts",
+            "lib/email/webhook-signature.ts (deleted)",
+            "the previous provider's client and webhook route (deleted)",
+            "app/api/cron/email/route.ts",
+            "tests/unit/email-brevo.test.ts",
+            "tests/unit/email-inbound.test.ts",
+            "tests/unit/email-boundaries.test.ts",
+            "tests/unit/helpers/fake-sender.ts",
+            "tests/unit/helpers/memory-store.ts",
+          ],
+        },
+        {
+          type: "security",
+          text: "Outbox duplicate protection is unconditional: only fresh rows and definite refusals (RETRY_SAFE_PREFIX) are sent automatically; a result marked outcomeUnknown is never retried, even if a sender calls it retryable; interrupted sends and rows the previous provider attempted become failed for a person. Retry (requeueMessage) clears provider_message_id, so a late report about the earlier attempt can't change the new one.",
+          files: ["lib/email/outbox.ts", "tests/unit/email-outbox.test.ts", "tests/unit/email-outbox-brevo.test.ts", "tests/unit/email-mailbox.test.ts", "tests/unit/email-admin-brevo.test.ts"],
+        },
+        {
+          type: "changed",
+          text: "History wording: lib/email/history.ts (new) with acceptedLabel() and displayedError(), so messages the previous provider accepted are described in neutral words (Settings history, Outbox, Sent, message pages, reply lists). A received message without a stored body (possible only for mail from before the switch) says the body isn't available here.",
+          files: [
+            "lib/email/history.ts (new)",
+            "app/admin/(protected)/emails/settings/page.tsx",
+            "app/admin/(protected)/emails/MessageList.tsx",
+            "app/admin/(protected)/emails/message/[id]/page.tsx",
+            "app/admin/(protected)/emails/[id]/page.tsx",
+            "app/admin/(protected)/emails/[id]/MessageView.tsx",
+            "app/admin/(protected)/emails/page.tsx",
+            "app/admin/(protected)/emails/sent/page.tsx",
+            "app/admin/(protected)/emails/outbox/page.tsx",
+            "app/admin/(protected)/emails/actions.ts",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Sign-in code: lib/notify/email.ts sends through getSender() and still fails closed on any Brevo error or missing setting, never logging the code in production. The cooldown constant is NEW_CODE_COOLDOWN_MS, and the verify screen's button reads \"Send a new code\".",
+          files: ["lib/notify/email.ts", "lib/otp-login.ts", "app/admin/verify-otp/VerifyOtpForm.tsx", "tests/unit/otp-brevo.test.ts"],
+        },
+        {
+          type: "added",
+          text: "/api/webhooks/brevo/inbound writes one fixed log line per refused or authenticated request (counts only; never the payload, an address or the token), so the owner can confirm Brevo sends the token before setting BREVO_INBOUND_ENABLED=true.",
+          files: ["app/api/webhooks/brevo/inbound/route.ts", "tests/unit/email-brevo-inbound.test.ts"],
+        },
+        {
+          type: "changed",
+          text: "Docs and wording: docs/email-system.md rewritten for Brevo only (cutover checklist, inbound token check, retiring the previous provider); .env.example lists only the BREVO_* variables for email; older changelog entries, the stored SEO audit report and the email migration's comments describe the previous email provider in neutral words. Privacy wording that names Brevo for sending and receiving is drafted and must be approved before it is published.",
+          files: ["docs/email-system.md", ".env.example", "lib/changelog-data.ts", "CHANGELOG.md", "CHANGELOG.txt", "lib/reports/documents/seo-audit-2026-12-18.ts", "supabase/migrations/20261017000000_email_system.sql", "tests/unit/reports.test.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.24.0",
     date: "2026-12-21",
     title: "The website's email, sending and receiving, can now go through Brevo",
     simple: {
       summary: [
-        "Every email the website sends can now go through Brevo instead of Resend: complaint receipts to citizens, new-complaint notifications to the office, reminders, messages and replies written in the dashboard, test emails, and the code that is emailed when an administrator signs in. Nothing changes until the Brevo key is added on Render. Until then everything keeps going through Resend, exactly as before.",
-        "In the Emails section, a message the provider has taken now shows \"Accepted for delivery\" instead of \"Accepted by Resend\". Settings → Provider status names the provider that is sending, and a test email says which one sent it. Each sent message shows which provider took it.",
-        "Brevo has no protection against sending the same email twice, so the website never resends a Brevo email by itself when it can't tell whether Brevo took it (for example after a timeout). Such a message shows as Failed with \"Outcome unknown\". Check Brevo's email log first, and press Retry only if it wasn't sent.",
+        "Every email the website sends can now go through Brevo instead of the previous email provider: complaint receipts to citizens, new-complaint notifications to the office, reminders, messages and replies written in the dashboard, test emails, and the code that is emailed when an administrator signs in. Nothing changes until the Brevo key is added on Render. Until then everything keeps going through the previous email provider, exactly as before.",
+        "In the Emails section, a message the provider has taken now shows \"Accepted for delivery\" instead of \"Accepted by\" plus the previous provider's name. Settings → Provider status names the provider that is sending, and a test email says which one sent it. Each sent message shows which provider took it.",
+        "Brevo has no protection against sending the same email twice, so the website never sends a Brevo email again by itself when it can't tell whether Brevo took it (for example after a timeout). Such a message shows as Failed with \"Outcome unknown\". Check Brevo's email log first, and press Retry only if it wasn't sent.",
         "Signing in still needs the emailed code. If Brevo can't send it, sign-in waits until it can; it is never skipped.",
         "The dashboard Inbox can now receive email through Brevo too: mail sent to an address such as office@reply.janatardipak.com appears in Emails → Inbox, where it can be read and answered. Receiving stays off until it is switched on (it needs a small DNS change first). Messages received through Brevo say \"Sender not verified\", because Brevo doesn't report whether the sender is genuine, so check before acting on anything in them. Attachments are listed by name and size but can't be opened from the dashboard.",
         "The sending limits stay the same.",
@@ -66,21 +151,21 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         "For delivery reports, set BREVO_WEBHOOK_TOKEN on Render and create the Brevo webhook as described in docs/email-system.md (\"Setting up Brevo\").",
         "Open Emails → Settings: Provider status should say Brevo. Press \"Send a test email to myself\".",
         "To receive email in the Inbox through Brevo: add Brevo's two MX records for reply.janatardipak.com at Hostinger, create Brevo's inbound webhook, and set BREVO_INBOUND_ENABLED=true on Render (steps in docs/email-system.md, \"Receiving through Brevo\"). Then send yourself a test message to office@reply.janatardipak.com. Optionally set Settings → Reply-to address to that address so citizens' replies land in the Inbox.",
-        "To go back to Resend at any time, remove BREVO_API_KEY on Render.",
+        "To go back to the previous email provider at any time, remove BREVO_API_KEY on Render.",
       ],
     },
     advanced: {
       rootCause:
-        "The site called Resend directly from the outbox (lib/email/resend.ts) and from the login code sender (lib/notify/email.ts). The owner asked to move all sending to Brevo. Brevo's transactional API (POST /v3/smtp/email, api-key header) documents no idempotency key, and its webhooks carry no signature or timestamp, so Resend's duplicate protection (Idempotency-Key on every retry) and its webhook verification (Svix HMAC) couldn't be carried over as they were.",
+        "The site called the previous email provider directly from the outbox (through its client, removed in v1.25.0) and from the login code sender (lib/notify/email.ts). The owner asked to move all sending to Brevo. Brevo's transactional API (POST /v3/smtp/email, api-key header) documents no idempotency key, and its webhooks carry no signature or timestamp, so the previous provider's duplicate protection (Idempotency-Key on every retry) and its webhook verification (HMAC signature) couldn't be carried over as they were.",
       changes: [
         {
           type: "added",
-          text: "Provider selection (lib/email/transport.ts): BREVO_API_KEY → Brevo; otherwise RESEND_API_KEY → Resend (rollback); otherwise nothing is sent. No automatic switching between providers. Brevo client (lib/email/brevo.ts): 10 s timeout; only X- headers passed; 429 and never-connected errors are retryable; 5xx, timeouts and dropped connections are outcome-unknown; other 4xx are permanent; addresses in error text masked. Config: BREVO_API_KEY, BREVO_FROM_EMAIL (falls back to RESEND_FROM_EMAIL), BREVO_WEBHOOK_TOKEN (32+ characters).",
-          files: ["lib/email/transport.ts (new)", "lib/email/brevo.ts (new)", "lib/email/config.ts", "lib/email/resend.ts", "lib/email/runtime.ts", "tests/unit/email-brevo.test.ts (new)"],
+          text: "Provider selection (lib/email/transport.ts): BREVO_API_KEY → Brevo; otherwise the previous provider's API key → the previous email provider (rollback); otherwise nothing is sent. No automatic switching between providers. Brevo client (lib/email/brevo.ts): 10 s timeout; only X- headers passed; 429 and never-connected errors are retryable; 5xx, timeouts and dropped connections are outcome-unknown; other 4xx are permanent; addresses in error text masked. Config: BREVO_API_KEY, BREVO_FROM_EMAIL (falls back to the previous provider's sender variable), BREVO_WEBHOOK_TOKEN (32+ characters).",
+          files: ["lib/email/transport.ts (new)", "lib/email/brevo.ts (new)", "lib/email/config.ts", "the previous provider's client (removed in v1.25.0)", "lib/email/runtime.ts", "tests/unit/email-brevo.test.ts (new)"],
         },
         {
           type: "changed",
-          text: "Outbox duplicate safety for providers without idempotency: only fresh rows, or rows whose last error is marked as not accepted (RETRY_SAFE_PREFIX), are sent automatically. Unknown outcomes, stale claims and rows Resend attempted before the switch become failed with an explanation; only an administrator's Retry resends them. Receipts, notifications, reminders, New Message, Reply and the test email all go through this path. Caps unchanged.",
+          text: "Outbox duplicate safety for providers without idempotency: only fresh rows, or rows whose last error is marked as not accepted (RETRY_SAFE_PREFIX), are sent automatically. Unknown outcomes, stale claims and rows the previous email provider attempted before the switch become failed with an explanation; only an administrator's Retry sends them again. Receipts, notifications, reminders, New Message, Reply and the test email all go through this path. Caps unchanged.",
           files: ["lib/email/outbox.ts", "app/admin/(protected)/emails/actions.ts", "lib/email/templates.ts", "tests/unit/email-outbox-brevo.test.ts (new)", "tests/unit/email-admin-brevo.test.ts (new)"],
         },
         {
@@ -90,30 +175,30 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "added",
-          text: "/api/webhooks/brevo: 404 unless BREVO_WEBHOOK_TOKEN is set; the token is required (X-Webhook-Token, or Authorization: Bearer; constant-time) before the body is read; 256 KB limit; single or batched events (at most 500); forward-only status via the shared applyDeliveryUpdate(). request → sent, deferred/soft_bounce → delivery_delayed, delivered, hard_bounce/invalid_email → bounced, blocked → suppressed, spam → complained, error → failed; opens, clicks and unsubscribes ignored. Brevo ids contain \"@\", so its events can't touch Resend's messages. Nothing from the payload is logged.",
+          text: "/api/webhooks/brevo: 404 unless BREVO_WEBHOOK_TOKEN is set; the token is required (X-Webhook-Token, or Authorization: Bearer; constant-time) before the body is read; 256 KB limit; single or batched events (at most 500); forward-only status via the shared applyDeliveryUpdate(). request → sent, deferred/soft_bounce → delivery_delayed, delivered, hard_bounce/invalid_email → bounced, blocked → suppressed, spam → complained, error → failed; opens, clicks and unsubscribes ignored. Brevo ids contain \"@\", so its events can't touch the previous provider's messages. Nothing from the payload is logged.",
           files: ["app/api/webhooks/brevo/route.ts (new)", "lib/email/brevo-webhook.ts (new)", "lib/email/inbound.ts", "tests/unit/email-brevo-webhook.test.ts (new)"],
         },
         {
           type: "added",
-          text: "Receiving through Brevo's inbound parsing: /api/webhooks/brevo/inbound. 404 unless BREVO_WEBHOOK_TOKEN is set; token checked before the body is read; while BREVO_INBOUND_ENABLED isn't \"true\" mail is acknowledged and dropped; 5 MB limit; { items: [...] } with up to 50 items. Each item is validated (addresses, control characters out of names and subject, strict Message-ID, bodies capped at the existing limits, received_at = arrival time) and stored through the shared ingestReceived(): only mail for the site's domain or its subdomains, To plus envelope Recipients, once per Brevo Uuid (provider_email_id brevo_<uuid>, or a hash of the Message-ID), body stored as fetched (inline in the webhook, never downloaded). Attachments are metadata only and Brevo's download tokens are never stored. Receiving switches are separate: RESEND_INBOUND_ENABLED only governs Resend's email.received. No migration.",
+          text: "Receiving through Brevo's inbound parsing: /api/webhooks/brevo/inbound. 404 unless BREVO_WEBHOOK_TOKEN is set; token checked before the body is read; while BREVO_INBOUND_ENABLED isn't \"true\" mail is acknowledged and dropped; 5 MB limit; { items: [...] } with up to 50 items. Each item is validated (addresses, control characters out of names and subject, strict Message-ID, bodies capped at the existing limits, received_at = arrival time) and stored through the shared ingestReceived(): only mail for the site's domain or its subdomains, To plus envelope Recipients, once per Brevo Uuid (provider_email_id brevo_<uuid>, or a hash of the Message-ID), body stored as fetched (inline in the webhook, never downloaded). Attachments are metadata only and Brevo's download tokens are never stored. Receiving switches are separate: the previous provider's inbox switch only governs the previous provider's email.received. No migration.",
           files: [
             "app/api/webhooks/brevo/inbound/route.ts (new)",
             "lib/email/brevo-inbound.ts (new)",
             "lib/email/inbound.ts",
             "lib/email/config.ts",
-            "app/api/webhooks/resend/route.ts",
+            "the previous provider's webhook route (removed in v1.25.0)",
             "tests/unit/helpers/memory-store.ts",
             "tests/unit/email-brevo-inbound.test.ts (new)",
           ],
         },
         {
           type: "security",
-          text: "The Resend webhook's event lookup used the in operator, so an event named after a built-in object property (constructor, toString) counted as a delivery event. Only a correctly signed Resend request could send one. It now checks own keys only.",
+          text: "The previous provider's webhook route looked up events with the in operator, so an event named after a built-in object property (constructor, toString) counted as a delivery event. Only a correctly signed request from the previous provider could send one. It now checks own keys only.",
           files: ["lib/email/inbound.ts", "tests/unit/email-inbound.test.ts"],
         },
         {
           type: "changed",
-          text: "Admin wording: \"Accepted for delivery\" replaces \"Accepted by Resend\"; Settings shows the active provider and the matching delivery-report setting; the test email result and each sent message name the provider (from the stored message id). Outbox explains Retry for unknown outcomes. The Inbox says which provider receives, explains Brevo's setup while receiving is off, and a received message without SPF/DKIM/DMARC results now shows \"Sender not verified\" instead of nothing.",
+          text: "Admin wording: \"Accepted for delivery\" replaces \"Accepted by\" plus the previous provider's name; Settings shows the active provider and the matching delivery-report setting; the test email result and each sent message name the provider (from the stored message id). Outbox explains Retry for unknown outcomes. The Inbox says which provider receives, explains Brevo's setup while receiving is off, and a received message without SPF/DKIM/DMARC results now shows \"Sender not verified\" instead of nothing.",
           files: [
             "app/admin/(protected)/emails/shared.tsx",
             "app/admin/(protected)/emails/settings/page.tsx",
@@ -136,7 +221,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "changed",
-          text: "Docs: docs/email-system.md gains \"Email provider: Brevo\" (provider per email, duplicate safety, setup, webhook creation through Brevo's API with a custom token header, receiving through Brevo, rollback, retiring Resend). .env.example documents the four BREVO_* variables. No migration; no database change. The privacy notice still names Resend; wording that names Brevo awaits approval.",
+          text: "Docs: docs/email-system.md gains \"Email provider: Brevo\" (provider per email, duplicate safety, setup, webhook creation through Brevo's API with a custom token header, receiving through Brevo, rollback, retiring the previous email provider). .env.example documents the four BREVO_* variables. No migration; no database change. The privacy notice still names the previous email provider; wording that names Brevo awaits approval.",
           files: ["docs/email-system.md", ".env.example", "tests/unit/reports.test.ts"],
         },
       ],
@@ -442,7 +527,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     },
     advanced: {
       rootCause:
-        "New feature, not a fix. Built on the existing stack only (Render, Supabase, Resend REST API, no SDK), on top of v1.18.1. Go-live needs: the additive migration applied, RESEND_API_KEY / RESEND_FROM_EMAIL / RESEND_WEBHOOK_SECRET / CRON_SECRET on Render, the Resend webhook, a scheduler calling /api/cron/email, and (inbox only) Resend receiving plus its MX record. See docs/email-system.md.",
+        "New feature, not a fix. Built on the existing stack only (Render, Supabase, the previous provider's REST API, no SDK), on top of v1.18.1. Go-live needs: the additive migration applied, the previous provider's key, sender and webhook-secret variables / CRON_SECRET on Render, the previous provider's webhook, a scheduler calling /api/cron/email, and (inbox only) the previous provider's receiving plus its MX record. See docs/email-system.md.",
       changes: [
         {
           type: "added",
@@ -451,13 +536,13 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "security",
-          text: "Every dashboard administrator (any profile, ADMIN or USER) has full access; every server action calls requireAdmin(); read policies use is_admin() (= has a profile); no Emails code uses requireOwner. Exactly once: dedupe_key = Resend Idempotency-Key, and sending a draft is a compare-and-set draft -> pending; trashed rows are never claimed. Sender fixed server-side; 20/hour and 50/day across all administrators counted on queued_at; tests only to the signed-in administrator's own address.",
+          text: "Every dashboard administrator (any profile, ADMIN or USER) has full access; every server action calls requireAdmin(); read policies use is_admin() (= has a profile); no Emails code uses requireOwner. Exactly once: dedupe_key = the previous provider's Idempotency-Key, and sending a draft is a compare-and-set draft -> pending; trashed rows are never claimed. Sender fixed server-side; 20/hour and 50/day across all administrators counted on queued_at; tests only to the signed-in administrator's own address.",
           files: ["app/admin/(protected)/emails/actions.ts", "lib/email/store.ts", "lib/email/outbox.ts"],
         },
         {
           type: "security",
-          text: "Public form rate limits (complaints 5/hour, upload URLs 30/hour) now key on CF-Connecting-IP instead of the client-controlled leftmost X-Forwarded-For entry (09-26 audit S1; a production probe on 2026-10-18 showed Cloudflare refuses a client-sent CF-Connecting-IP with error 1000, overwrites True-Client-IP and strips X-Real-IP, while X-Forwarded-For keeps the forged value in front). IPv6 is keyed by /64. The temporary /api/debug-client-ip route is removed. Complaint emails are capped: office notifications 30/hour, receipts + notifications 50 per 24 hours (half of Resend's free 100/day), skipped rows excluded from every cap count. Receiving is off unless RESEND_INBOUND_ENABLED=true: email.received is acknowledged and dropped after the signature check.",
-          files: ["lib/client-ip.ts (new)", "app/(site)/complaints/actions.ts", "app/api/complaints/upload-url/route.ts", "app/api/debug-client-ip/route.ts (deleted)", "lib/email/complaint-emails.ts", "lib/email/store.ts", "lib/email/config.ts", "app/api/webhooks/resend/route.ts"],
+          text: "Public form rate limits (complaints 5/hour, upload URLs 30/hour) now key on CF-Connecting-IP instead of the client-controlled leftmost X-Forwarded-For entry (09-26 audit S1; a production probe on 2026-10-18 showed Cloudflare refuses a client-sent CF-Connecting-IP with error 1000, overwrites True-Client-IP and strips X-Real-IP, while X-Forwarded-For keeps the forged value in front). IPv6 is keyed by /64. The temporary /api/debug-client-ip route is removed. Complaint emails are capped: office notifications 30/hour, receipts + notifications 50 per 24 hours (half of the previous provider's free 100/day), skipped rows excluded from every cap count. Receiving is off unless the previous provider's inbox switch set to true: email.received is acknowledged and dropped after the signature check.",
+          files: ["lib/client-ip.ts (new)", "app/(site)/complaints/actions.ts", "app/api/complaints/upload-url/route.ts", "app/api/debug-client-ip/route.ts (deleted)", "lib/email/complaint-emails.ts", "lib/email/store.ts", "lib/email/config.ts", "the previous provider's webhook route (removed in v1.25.0)"],
         },
         {
           type: "added",
@@ -467,12 +552,12 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         {
           type: "added",
           text: "Outbox (email_messages): compare-and-set claims, payload frozen on first attempt, retries at 1m/5m/30m/2h/6h, up to 6 attempts within 23h, stale 'sending' reclaimed after 10 minutes; webhook delivery statuses applied monotonically. Reminder schedule maths (daily/weekly/monthly/every N days or months, zoned, DST-safe), one email per occurrence.",
-          files: ["lib/email/outbox.ts", "lib/email/store.ts", "lib/email/resend.ts", "lib/email/schedule.ts", "lib/email/reminders.ts"],
+          files: ["lib/email/outbox.ts", "lib/email/store.ts", "the previous provider's client (removed in v1.25.0)", "lib/email/schedule.ts", "lib/email/reminders.ts"],
         },
         {
           type: "added",
-          text: "/api/cron/email (timing-safe Bearer CRON_SECRET, 404 when unset): reminder -> outbox -> inbound bodies -> retention (system emails 90 days, correspondence and received mail 365 days, drafts never) -> heartbeat. /api/webhooks/resend: Svix HMAC over the raw body (5-minute tolerance), 256 KB cap, 404 without RESEND_WEBHOOK_SECRET; email.received stored once per Resend id, body fetched with size bounds (needs a Full-access key).",
-          files: ["app/api/cron/email/route.ts", "lib/email/dispatch.ts", "app/api/webhooks/resend/route.ts", "lib/email/webhook-signature.ts", "lib/email/inbound.ts"],
+          text: "/api/cron/email (timing-safe Bearer CRON_SECRET, 404 when unset): reminder -> outbox -> inbound bodies -> retention (system emails 90 days, correspondence and received mail 365 days, drafts never) -> heartbeat. The previous provider's webhook route: HMAC signature over the raw body (5-minute tolerance), 256 KB cap, 404 without the previous provider's webhook secret; email.received stored once per the previous provider's id, body fetched with size bounds (needs a Full-access key).",
+          files: ["app/api/cron/email/route.ts", "lib/email/dispatch.ts", "the previous provider's webhook route (removed in v1.25.0)", "lib/email/webhook-signature.ts", "lib/email/inbound.ts"],
         },
         {
           type: "added",
@@ -481,7 +566,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "changed",
-          text: "/privacy (18 October 2026) covers the email field, the receipt, Resend, and that email exchanged with the office is kept up to a year (needs Mr. Dipak's approval). Consent wording says 'contact details'. Admin complaint detail shows the citizen's email. .env.example documents the new variables. New dependency sanitize-html 2.18.0 (pinned).",
+          text: "/privacy (18 October 2026) covers the email field, the receipt, the previous email provider, and that email exchanged with the office is kept up to a year (needs Mr. Dipak's approval). Consent wording says 'contact details'. Admin complaint detail shows the citizen's email. .env.example documents the new variables. New dependency sanitize-html 2.18.0 (pinned).",
           files: ["app/(site)/privacy/page.tsx", "app/admin/(protected)/complaints/ComplaintDetailModal.tsx", ".env.example", "package.json", "docs/email-system.md (new)"],
         },
         {

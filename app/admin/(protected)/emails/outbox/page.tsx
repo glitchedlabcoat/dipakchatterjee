@@ -4,10 +4,9 @@
 // emails) that the email provider hasn't accepted yet. Queued and sending
 // rows are being worked on; failed and "not sent" rows wait for Retry.
 // Every row here exists in the database before any send is attempted.
-// With Brevo, a send whose outcome is unknown is never retried
-// automatically (lib/email/outbox.ts), so only an administrator's Retry
-// can send it again; with Resend (rollback), retries reuse the same
-// Idempotency-Key.
+// Brevo has no duplicate protection, so a send whose outcome is unknown
+// is never retried automatically (lib/email/outbox.ts): only an
+// administrator's Retry can send it again.
 
 import type { Metadata } from "next";
 import { createClient } from "@/utils/supabase/server";

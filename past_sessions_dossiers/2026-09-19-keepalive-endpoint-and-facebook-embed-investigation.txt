@@ -676,7 +676,7 @@ STARTING POINT FOR TOMORROW (do these in order):
         Supabase leak fix, or v1.16.0 (admin Changelogs tab is behind).
       - Render Build Command lacks `cp -r public .next/standalone/` (low
         priority; corrected command documented in the 2026-09-17 dossier).
-      - Deferred opt-ins: admin 2FA (ENABLE_ADMIN_2FA + Resend/SMS), Meta Graph
+      - Deferred opt-ins: admin 2FA (ENABLE_ADMIN_2FA + the previous email provider/SMS), Meta Graph
         API/integration_settings migration, complaint-cleanup cron scheduling
         (CRON_SECRET), CLOUDFLARE_API_TOKEN for live R2 metrics.
  7. Housekeeping/operational lessons from today:

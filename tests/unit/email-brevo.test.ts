@@ -1,12 +1,14 @@
 // The Brevo transport: request mapping, how each answer is classified
 // (above all which failures are safe to retry, since Brevo documents no
-// idempotency key), and which provider the site uses. fetch is mocked:
+// idempotency key), and that Brevo is the only provider. fetch is mocked:
 // nothing here reaches Brevo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { sendBrevoEmail, BREVO_SEND_URL } = await import("@/lib/email/brevo");
-const { getTransport, providerOfMessageId, redactEmails } = await import("@/lib/email/transport");
+const { getSender, isBrevoMessageId, redactEmails } = await import("@/lib/email/transport");
+const { acceptedLabel, displayedError } = await import("@/lib/email/history");
+const config = await import("@/lib/email/config");
 
 type Call = { url: string; init: RequestInit };
 
@@ -159,35 +161,89 @@ test("a connection that was never made (DNS, refused) is a definite non-send: sa
   }
 });
 
-test("the provider follows the environment: Brevo when its key is set, Resend otherwise, none without either", () => {
-  const saved = { b: process.env.BREVO_API_KEY, r: process.env.RESEND_API_KEY };
+function withEnv(vars: Record<string, string | undefined>, run: () => void | Promise<void>) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const apply = (values: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  apply(vars);
+  const restore = () => apply(saved);
   try {
-    process.env.BREVO_API_KEY = "xkeysib-test";
-    process.env.RESEND_API_KEY = "re_test";
-    const brevo = getTransport();
-    assert.equal(brevo?.provider, "brevo");
-    assert.equal(brevo?.idempotentRetries, false);
+    const out = run();
+    if (out instanceof Promise) return out.finally(restore);
+    restore();
+  } catch (err) {
+    restore();
+    throw err;
+  }
+}
 
+test("Brevo is the only provider: there is a sender only while BREVO_API_KEY is set", () =>
+  withEnv({ BREVO_API_KEY: "xkeysib-test" }, () => {
+    assert.equal(typeof getSender(), "function");
     delete process.env.BREVO_API_KEY;
-    const resend = getTransport();
-    assert.equal(resend?.provider, "resend");
-    assert.equal(resend?.idempotentRetries, true);
+    assert.equal(getSender(), null, "no key: nothing is sent, and no other provider is tried");
+  }));
 
-    delete process.env.RESEND_API_KEY;
-    assert.equal(getTransport(), null);
+test("every send goes to Brevo's endpoint and nowhere else", async () => {
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    urls.push(String(url));
+    return json(201, { messageId: "<1.2@smtp-relay.mailin.fr>" });
+  }) as typeof fetch;
+  try {
+    await withEnv({ BREVO_API_KEY: "xkeysib-test" }, async () => {
+      const result = await getSender()!(EMAIL);
+      assert.deepEqual(result, { ok: true, id: "1.2@smtp-relay.mailin.fr" });
+    });
+    assert.deepEqual(urls, [BREVO_SEND_URL]);
   } finally {
-    if (saved.b === undefined) delete process.env.BREVO_API_KEY;
-    else process.env.BREVO_API_KEY = saved.b;
-    if (saved.r === undefined) delete process.env.RESEND_API_KEY;
-    else process.env.RESEND_API_KEY = saved.r;
+    globalThis.fetch = realFetch;
   }
 });
 
-test("a stored message id tells which provider accepted it", () => {
-  assert.equal(providerOfMessageId("202612211234.5678@smtp-relay.mailin.fr"), "brevo");
-  assert.equal(providerOfMessageId("4ef9a417-02e9-4d39-ad75-9611e0fcc33c"), "resend");
-  assert.equal(providerOfMessageId(null), null);
-  assert.equal(providerOfMessageId(""), null);
+test("sending is configured only with both BREVO_API_KEY and BREVO_FROM_EMAIL; status reports nothing else", () =>
+  withEnv({ BREVO_API_KEY: "xkeysib-test", BREVO_FROM_EMAIL: undefined }, () => {
+    assert.equal(config.getDefaultSender(), null);
+    assert.equal(config.isEmailConfigured(), false, "a key without a sender can't send");
+    process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+    assert.deepEqual(config.getDefaultSender(), { name: "Dipak Chatterjee", address: "office@janatardipak.com" });
+    assert.equal(config.getVerifiedDomain(), "janatardipak.com");
+    assert.equal(config.isEmailConfigured(), true);
+    delete process.env.BREVO_API_KEY;
+    assert.equal(config.isEmailConfigured(), false, "a sender without a key can't send");
+    assert.deepEqual(Object.keys(config.getProviderStatus()).sort(), [
+      "apiKeyConfigured",
+      "cronConfigured",
+      "defaultSender",
+      "inboundEnabled",
+      "verifiedDomain",
+      "webhookConfigured",
+    ]);
+  }));
+
+test("a stored message id tells whether Brevo accepted it", () => {
+  assert.equal(isBrevoMessageId("202612211234.5678@smtp-relay.mailin.fr"), true);
+  assert.equal(isBrevoMessageId("4ef9a417-02e9-4d39-ad75-9611e0fcc33c"), false, "accepted by the previous email provider");
+  assert.equal(isBrevoMessageId(null), false);
+  assert.equal(isBrevoMessageId(""), false);
+});
+
+test("history wording never names the previous email provider", () => {
+  assert.equal(acceptedLabel("202612211234.5678@smtp-relay.mailin.fr"), "Accepted by Brevo");
+  assert.equal(acceptedLabel("4ef9a417-02e9-4d39-ad75-9611e0fcc33c"), "Accepted by the previous email provider");
+  assert.equal(acceptedLabel(null), "Accepted for delivery");
+  // A report stored for a message the previous provider accepted is shown in neutral words.
+  const legacy = { provider_message_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c", last_error: "Old Provider reported: bounced" };
+  assert.equal(displayedError(legacy), "Reported by the previous email provider.");
+  const brevo = { provider_message_id: "1.2@smtp-relay.mailin.fr", last_error: "Brevo reported: hard bounce" };
+  assert.equal(displayedError(brevo), "Brevo reported: hard bounce");
+  assert.equal(displayedError({ provider_message_id: null, last_error: "No recipient." }), "No recipient.");
+  assert.equal(displayedError({ provider_message_id: null, last_error: null }), null);
 });
 
 test("redactEmails masks every address in a provider message", () => {

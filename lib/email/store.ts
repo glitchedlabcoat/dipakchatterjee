@@ -122,7 +122,6 @@ export interface EmailStore {
   updateInbound(id: string, patch: InboundPatch): Promise<void>;
   /** Moves received mail to Trashed, or restores it with `null`. Returns the new row, or null. */
   setInboundTrash(id: string, trash: TrashState): Promise<EmailInboundRow | null>;
-  listInboundIdsNeedingBody(limit: number, maxAttempts: number): Promise<string[]>;
 
   markSchedulerRun(nowIso: string): Promise<void>;
   /** Time-based retention. Never deletes drafts or rows the outbox is still working on. */
@@ -348,18 +347,6 @@ export function createSupabaseEmailStore(db: ServiceClient): EmailStore {
       const { data, error } = await query.select("*").maybeSingle();
       if (error) fail("setInboundTrash", error.message);
       return data;
-    },
-
-    async listInboundIdsNeedingBody(limit, maxAttempts) {
-      const { data, error } = await db
-        .from("email_inbound")
-        .select("id")
-        .eq("body_status", "pending")
-        .lt("body_fetch_attempts", maxAttempts)
-        .order("received_at", { ascending: true })
-        .limit(limit);
-      if (error) fail("listInboundIdsNeedingBody", error.message);
-      return (data ?? []).map((r) => r.id);
     },
 
     async markSchedulerRun(nowIso) {

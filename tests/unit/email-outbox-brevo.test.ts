@@ -1,14 +1,15 @@
 // The outbox with Brevo as the provider. Brevo documents no idempotency
-// key, so unlike Resend a repeat of an accepted request is a second
+// key, so a repeat of an accepted request is a second
 // email: the fake below delivers every accepted call. These tests pin the
 // rules that keep that from happening: only fresh messages and definite
 // refusals are sent automatically; anything whose outcome is unknown
-// (including rows Resend attempted before the switch) waits for a person.
+// (including rows the previous email provider attempted before the
+// switch) waits for a person.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OutgoingEmail, SendResult } from "@/lib/email/transport";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
 const { queueComplaintEmails } = await import("@/lib/email/complaint-emails");
@@ -41,7 +42,7 @@ function setup(settings: Record<string, unknown> = {}) {
   const clock = () => now;
   const store = new MemoryStore({ now: clock, settings: { officeNotificationEmail: "dipak@example.org", replyTo: "office.reply@example.org", ...settings } });
   const brevo = new FakeBrevo();
-  const deps = { store, send: brevo.send, provider: "brevo" as const, idempotentRetries: false, now: clock, siteUrl: "https://janatardipak.com", fetchReceived: null };
+  const deps = { store, send: brevo.send, now: clock, siteUrl: "https://janatardipak.com" };
   const advance = (ms: number) => {
     now = new Date(now.getTime() + ms);
   };
@@ -150,16 +151,17 @@ test("a send interrupted mid-request (stale claim) is not repeated; it waits for
   assert.equal(brevo.calls.filter((e) => e.to[0] === "dipak@example.org").length, 0, "the interrupted notification is not sent again");
 });
 
-test("cutover: a message Resend already attempted isn't resent through Brevo; a never-attempted one is sent", async () => {
+test("cutover: a message the previous provider already attempted isn't resent through Brevo; a never-attempted one is sent", async () => {
   const { store, brevo, deps } = setup();
   const { receipt, notification } = await queueReceiptAndNotification(store);
-  // Before the switch, Resend timed out on the notification and scheduled a retry.
+  // Before the switch, the previous provider timed out on the notification
+  // and the old code scheduled a retry (its error text had no retry-safe mark).
   const old = store.messages.get(notification)!;
   await store.updateMessage(notification, {
     attempts: 1,
     first_attempt_at: "2026-12-21T05:00:00Z",
     next_attempt_at: "2026-12-21T05:01:00Z",
-    last_error: "timeout: Resend did not answer within 10 seconds. (Resend may have accepted it; retries reuse the same idempotency key)",
+    last_error: "timeout: the provider did not answer within 10 seconds. (It may have accepted it; retries reuse the same idempotency key)",
     subject: "New complaint",
     from_header: old.from_header ?? "office@janatardipak.com",
   });

@@ -1,34 +1,32 @@
-// The public edges of the email system: the Resend webhook route, the
-// cron route and the admin server actions (authorization, validation,
+// The public edges of the email system: the webhook routes that exist,
+// the cron route and the admin server actions (authorization, validation,
 // duplicate protection, no secrets in responses), plus the Supabase
 // store's query filters. Next.js, the admin guard and the database are
 // mocked; nothing leaves the process.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { mockModule } from "@/tests/unit/helpers/mock-module";
 
-const WEBHOOK_SECRET = `whsec_${randomBytes(24).toString("base64")}`;
-const API_KEY = "re_TEST_SECRET_must_never_appear";
+const WEBHOOK_TOKEN = "brevo-webhook-token-must-never-appear-0123456789";
+const API_KEY = "xkeysib-TEST-SECRET-must-never-appear";
 const CRON = "cron-secret-must-never-appear";
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
-process.env.RESEND_API_KEY = API_KEY;
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_API_KEY = API_KEY;
 process.env.CRON_SECRET = CRON;
-process.env.RESEND_WEBHOOK_SECRET = WEBHOOK_SECRET;
-// Receiving on, so the inbound paths are exercised; one test turns it off.
-process.env.RESEND_INBOUND_ENABLED = "true";
+process.env.BREVO_WEBHOOK_TOKEN = WEBHOOK_TOKEN;
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
 const { FakeSender } = await import("@/tests/unit/helpers/fake-sender");
-const { computeWebhookSignature } = await import("@/lib/email/webhook-signature");
 
-type Runtime = { store: InstanceType<typeof MemoryStore>; send: InstanceType<typeof FakeSender>["send"]; fetchReceived: null };
+type Runtime = { store: InstanceType<typeof MemoryStore>; send: InstanceType<typeof FakeSender>["send"] };
 let runtime: Runtime;
 let sender: InstanceType<typeof FakeSender>;
 function fresh(settings: Record<string, unknown> = {}) {
   const store = new MemoryStore({ settings: { officeNotificationEmail: "dipak@example.org", ...settings } });
   sender = new FakeSender();
-  runtime = { store, send: sender.send, fetchReceived: null };
+  runtime = { store, send: sender.send };
   return store;
 }
 fresh();
@@ -68,96 +66,22 @@ mockModule("@/utils/supabase/admin", {
   }),
 });
 
-const webhook = await import("@/app/api/webhooks/resend/route");
 const cron = await import("@/app/api/cron/email/route");
 const actions = await import("@/app/admin/(protected)/emails/actions");
 
 const secretsIn = (value: unknown) => {
   const text = JSON.stringify(value);
-  return [API_KEY, CRON, WEBHOOK_SECRET].some((s) => text.includes(s));
+  return [API_KEY, CRON, WEBHOOK_TOKEN].some((s) => text.includes(s));
 };
 
-function webhookRequest(event: unknown, opts: { tamper?: boolean; size?: number } = {}) {
-  const body = opts.size ? "x".repeat(opts.size) : JSON.stringify(event);
-  const id = `msg_${randomUUID()}`;
-  const ts = String(Math.floor(Date.now() / 1000));
-  const signature = `v1,${computeWebhookSignature(WEBHOOK_SECRET, id, ts, body)}`;
-  return new Request("https://janatardipak.com/api/webhooks/resend", {
-    method: "POST",
-    headers: { "svix-id": id, "svix-timestamp": ts, "svix-signature": signature, "content-type": "application/json" },
-    body: opts.tamper ? body.replace("Road", "Rood") : body,
-  });
-}
+// --- Webhooks ----------------------------------------------------------------
 
-const received = {
-  type: "email.received",
-  created_at: new Date().toISOString(),
-  data: {
-    email_id: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c",
-    from: "Ram <ram@example.com>",
-    to: ["office@janatardipak.com"],
-    subject: "Road repair",
-    message_id: "<abc@mail.example.com>",
-    attachments: [],
-  },
-};
-
-// --- Webhook -----------------------------------------------------------------
-
-test("webhook: disabled without a secret, rejects forged/oversized requests, stores mail once", async () => {
-  const store = fresh();
-  delete process.env.RESEND_WEBHOOK_SECRET;
-  assert.equal((await webhook.POST(webhookRequest(received))).status, 404);
-  process.env.RESEND_WEBHOOK_SECRET = WEBHOOK_SECRET;
-
-  assert.equal((await webhook.POST(webhookRequest(received, { tamper: true }))).status, 401);
-  const unsigned = new Request("https://janatardipak.com/api/webhooks/resend", { method: "POST", body: JSON.stringify(received) });
-  assert.equal((await webhook.POST(unsigned)).status, 401);
-  assert.equal((await webhook.POST(webhookRequest(null, { size: 300 * 1024 }))).status, 413);
-  assert.equal(store.inbound.size, 0);
-
-  const first = await webhook.POST(webhookRequest(received));
-  assert.equal(first.status, 200);
-  assert.deepEqual(await first.json(), { ok: true, result: "stored" });
-  const replay = await webhook.POST(webhookRequest(received));
-  assert.deepEqual(await replay.json(), { ok: true, result: "duplicate" });
-  assert.equal(store.inbound.size, 1);
-  assert.equal(afterQueue.length, 1, "body fetch scheduled once");
-  afterQueue.length = 0;
-});
-
-test("webhook: while receiving is turned off, received mail is acknowledged and dropped", async () => {
-  const store = fresh();
-  afterQueue.length = 0;
-  delete process.env.RESEND_INBOUND_ENABLED;
-  try {
-    const res = await webhook.POST(webhookRequest(received));
-    assert.equal(res.status, 200, "acknowledged, so Resend doesn't retry");
-    assert.deepEqual(await res.json(), { ok: true, ignored: "receiving is turned off" });
-    assert.equal(store.inbound.size, 0);
-    assert.equal(afterQueue.length, 0, "nothing fetched from Resend");
-
-    const unsigned = new Request("https://janatardipak.com/api/webhooks/resend", { method: "POST", body: JSON.stringify(received) });
-    assert.equal((await webhook.POST(unsigned)).status, 401, "the signature is still checked first");
-
-    const { id } = await store.insertMessage({ kind: "test", dedupeKey: "t-off", toAddresses: ["a@example.com"] });
-    await store.updateMessage(id, { status: "sent", provider_message_id: "re_off" });
-    const delivered = await webhook.POST(
-      webhookRequest({ type: "email.delivered", created_at: new Date().toISOString(), data: { email_id: "re_off" } })
-    );
-    assert.deepEqual(await delivered.json(), { ok: true, result: "updated" }, "delivery reports still work");
-  } finally {
-    process.env.RESEND_INBOUND_ENABLED = "true";
-  }
-});
-
-test("webhook: delivery events update the matching sent message", async () => {
-  const store = fresh();
-  const { id } = await store.insertMessage({ kind: "test", dedupeKey: "t", toAddresses: ["a@example.com"] });
-  await store.updateMessage(id, { status: "sent", provider_message_id: "re_77" });
-  const res = await webhook.POST(webhookRequest({ type: "email.bounced", created_at: new Date().toISOString(), data: { email_id: "re_77" } }));
-  assert.deepEqual(await res.json(), { ok: true, result: "updated" });
-  assert.equal(store.messages.get(id)!.status, "bounced");
+test("Brevo is the only email provider with webhook routes", () => {
+  assert.deepEqual(readdirSync("app/api/webhooks").sort(), ["brevo"]);
+  assert.deepEqual(
+    readdirSync("app/api/webhooks/brevo", { recursive: true }).map(String).map((p) => p.replace(/\\/g, "/")).sort(),
+    ["inbound", "inbound/route.ts", "route.ts"]
+  );
 });
 
 // --- Cron ----------------------------------------------------------------------
@@ -172,7 +96,7 @@ test("cron: 404 without CRON_SECRET, 401 with a wrong token, counts only on succ
   const ok = await cron.POST(new Request("https://x/api/cron/email", { headers: { authorization: `Bearer ${CRON}` } }));
   assert.equal(ok.status, 200);
   const body = await ok.json();
-  assert.deepEqual(Object.keys(body).sort(), ["errors", "inboundBodiesFetched", "outbox", "purged", "reminder"]);
+  assert.deepEqual(Object.keys(body).sort(), ["errors", "outbox", "purged", "reminder"]);
   assert.equal(secretsIn(body), false);
 });
 
@@ -288,7 +212,7 @@ test("composer validates recipients and content, sends once per draft, and never
 
   const ok = await actions.sendComposedEmail({ ...base, to: "a@example.com, B@example.com", subject: "Line\r\nBcc: evil@x.com" });
   assert.equal(ok.ok, true);
-  assert.equal(ok.ok && ok.status, "sent", "reported as sent only after Resend accepted it");
+  assert.equal(ok.ok && ok.status, "sent", "reported as sent only after Brevo accepted it");
   assert.equal(ok.ok && ok.recipients, 2);
   assert.equal(sender.calls[0].email.subject, "Line Bcc: evil@x.com");
   assert.deepEqual(sender.calls[0].email.to, ["a@example.com", "B@example.com"]);
@@ -346,8 +270,7 @@ test("settings save validates, records the schedule change time, and returns no 
 test("test email goes only to the signed-in administrator's own address", async () => {
   fresh();
   const r = await actions.sendTestEmail();
-  // This runtime mock names no provider, so the result says "the email provider".
-  assert.deepEqual(r, { ok: true, to: "owner@example.org", provider: "the email provider" });
+  assert.deepEqual(r, { ok: true, to: "owner@example.org", provider: "Brevo" });
   assert.deepEqual(sender.calls[0].email.to, ["owner@example.org"]);
 });
 

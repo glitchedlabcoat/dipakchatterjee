@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 export default async function SentPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const page = parsePage((await searchParams).page);
   const provider = getProviderStatus();
-  const reportsConnected = provider.provider === "brevo" ? provider.brevoWebhookConfigured : provider.webhookConfigured;
+  const reportsConnected = provider.webhookConfigured;
   const supabase = await createClient();
   const { data, count, error } = await supabase
     .from("email_messages")
@@ -43,7 +43,7 @@ export default async function SentPage({ searchParams }: { searchParams: Promise
           <p>
             Messages here were accepted by the email provider. Whether each one was delivered, bounced or marked as spam only
             shows once the provider&apos;s delivery webhook is set up (
-            <code className="text-xs">{provider.provider === "resend" ? "RESEND_WEBHOOK_SECRET" : "BREVO_WEBHOOK_TOKEN"}</code>
+            <code className="text-xs">BREVO_WEBHOOK_TOKEN</code>
             ). Until then they stay &ldquo;Accepted for delivery&rdquo;.
           </p>
         </Notice>

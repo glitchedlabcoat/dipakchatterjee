@@ -181,7 +181,7 @@ crash fix, unsaved-changes guard
 timer, user/role management
   Login now requires a second factor: after password sign-in, a 6-digit OTP
   (HMAC-hashed, 5-minute expiry, 5-attempt limit) sent simultaneously to
-  email (Resend) and phone (Fast2SMS/Twilio) — fails safe (if neither
+  email (the previous email provider) and phone (Fast2SMS/Twilio) — fails safe (if neither
   provider is configured, the OTP step is skipped rather than issuing an
   undeliverable code). A signed, HTTP-only `admin_otp_session` cookie is
   required by proxy.ts for every /admin request alongside the Supabase
@@ -266,7 +266,7 @@ full codebase audit
     updater callback — split into two sequential top-level statements);
     added `data-scroll-behavior="smooth"` to `<html>` for Next 16's router
     smooth-scroll; investigated (not fixed) OTP email non-delivery —
-    RESEND_API_KEY/RESEND_FROM_EMAIL were simply absent from .env.local,
+    the previous provider's API key/the previous provider's sender variable were simply absent from .env.local,
     the console-log fallback was already working as documented, no code
     bug; dynamic per-route/per-tab dashboard titles.
   42 files changed, 5884 insertions(+), 530 deletions(-).
@@ -502,8 +502,8 @@ try/catch wrapping and types/database.types.ts regeneration.
 5. EXTERNAL SERVICES, ENVIRONMENT & SECRETS
 --------------------------------------------------------------------------------
 - ENABLE_ADMIN_2FA (added, server-only, default "false").
-- RESEND_API_KEY / RESEND_FROM_EMAIL — inspected, confirmed ABSENT; OTP
-  email delivery remains console-log-only until the user configures Resend.
+- The previous provider's API key / the previous provider's sender variable — inspected, confirmed ABSENT; OTP
+  email delivery remains console-log-only until the user configures the previous email provider.
 - SUPABASE_ACCESS_TOKEN — the Supabase CLI's own auth token, distinct from
   project API keys; was unset, causing the Phase-7/Bug-3 CLI-access failure;
   resolved via `npx supabase login` (interactive, user-performed).
@@ -522,7 +522,7 @@ try/catch wrapping and types/database.types.ts regeneration.
   were pushed early the next morning (2026-09-13) — see that day's dossier
   for the "streamline Phases under Features" and "unify Phases into Features
   as a Section Type" follow-through.
-- RESEND_API_KEY/RESEND_FROM_EMAIL still absent — moot while
+- The previous provider's API key/the previous provider's sender variable still absent — moot while
   ENABLE_ADMIN_2FA=false, but relevant again if 2FA is ever enabled.
 - GitHub remote URL pointed at the old `subhodipc51234-web` location all day
   (pushes succeeded via redirect throughout) — confirmed corrected by

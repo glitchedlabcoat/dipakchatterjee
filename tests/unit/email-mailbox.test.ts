@@ -1,6 +1,6 @@
 // Admin > Emails sections: Drafts, Outbox, Sent and Trashed, through the
 // real server actions and outbox against the in-memory store and a fake
-// Resend. Covers draft persistence and concurrent edits, exactly-once
+// Brevo. Covers draft persistence and concurrent edits, exactly-once
 // sending, failure and retry, the trash rules and retention. Next.js, the
 // admin guard and the database are mocked; nothing leaves the process.
 import { test } from "node:test";
@@ -8,19 +8,19 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mockModule } from "@/tests/unit/helpers/mock-module";
 
-process.env.RESEND_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
-process.env.RESEND_API_KEY = "re_TEST_not_real";
+process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+process.env.BREVO_API_KEY = "xkeysib-TEST-not-real";
 
 const { MemoryStore } = await import("@/tests/unit/helpers/memory-store");
 const { FakeSender, permanentError, transientError } = await import("@/tests/unit/helpers/fake-sender");
 
-type Runtime = { store: InstanceType<typeof MemoryStore>; send: InstanceType<typeof FakeSender>["send"] | null; fetchReceived: null };
+type Runtime = { store: InstanceType<typeof MemoryStore>; send: InstanceType<typeof FakeSender>["send"] | null };
 let runtime: Runtime;
 let sender: InstanceType<typeof FakeSender>;
 function fresh() {
   const store = new MemoryStore({ settings: { officeNotificationEmail: "dipak@example.org" } });
   sender = new FakeSender();
-  runtime = { store, send: sender.send, fetchReceived: null };
+  runtime = { store, send: sender.send };
   return store;
 }
 fresh();
@@ -101,7 +101,7 @@ test("drafts persist in the database, reopen intact, and are never sent or count
 
   // The outbox and the scheduler never touch a draft.
   await processDueMessages({ store, send: sender.send });
-  await runEmailDispatch({ store, send: sender.send, fetchReceived: null });
+  await runEmailDispatch({ store, send: sender.send });
   assert.equal(sender.calls.length, 0);
   assert.equal(store.messages.get(saved.draftId)!.status, "draft");
   assert.equal(await store.countMessagesSince(["compose", "reply"], new Date(0).toISOString()), 0, "drafts don't use the send limit");
@@ -168,7 +168,7 @@ test("sending a draft validates it, sends it exactly once, and moves it from Dra
   const results = await Promise.all([actions.sendComposedEmail(fixed), actions.sendComposedEmail(fixed), actions.sendComposedEmail(fixed)]);
   assert.equal(results.filter((r) => r.ok).length, 1, "only one of three concurrent Sends goes through");
   assert.equal(sender.calls.length, 1);
-  assert.equal(sender.calls[0].key, `compose:${input.requestId}`, "idempotency key is the draft's dedupe key");
+  assert.equal(store.messages.get(saved.draftId)!.dedupe_key, `compose:${input.requestId}`, "the draft's unique dedupe key");
   assert.deepEqual(sender.calls[0].email.to, ["a@example.com", "b@example.com"], "duplicate recipients collapsed");
 
   const row = store.messages.get(saved.draftId)!;
@@ -199,7 +199,7 @@ test("a trashed draft can't be sent or edited until it is restored", async () =>
 
 // --- New Message, Outbox and Sent -------------------------------------------------
 
-test("New Message reports success only after Resend accepts; otherwise it is durably in the Outbox", async () => {
+test("New Message reports success only after Brevo accepts; otherwise it is durably in the Outbox", async () => {
   const store = fresh();
   sender.respond(transientError);
   const queued = await actions.sendComposedEmail(draftInput());
@@ -211,16 +211,16 @@ test("New Message reports success only after Resend accepts; otherwise it is dur
   assert.equal(row.status, "pending");
   assert.ok(Date.parse(row.next_attempt_at) > Date.now(), "retry scheduled with backoff");
 
-  // The scheduler retries with the same idempotency key and payload.
+  // A rate-limit refusal sent nothing, so the retry is safe and sends the same content once.
   await deliverMessage({ store, send: sender.send }, row.id, { force: true });
   assert.equal(store.messages.get(row.id)!.status, "sent");
   assert.equal(sender.delivered.length, 1);
-  assert.equal(new Set(sender.calls.map((c) => c.key)).size, 1);
+  assert.equal(JSON.stringify(sender.calls[0].email), JSON.stringify(sender.calls[1].email));
 
   sender.respond(permanentError);
   const failed = await actions.sendComposedEmail(draftInput());
   assert.equal(failed.ok, false);
-  assert.match(failed.ok ? "" : failed.error, /Sending failed: validation_error.*in the Outbox/);
+  assert.match(failed.ok ? "" : failed.error, /Sending failed: Brevo invalid_parameter.*in the Outbox/);
   const failedRow = store.messageList().find((m) => m.status === "failed")!;
   assert.equal(folderOf(failedRow), "outbox");
 
@@ -368,7 +368,7 @@ test("retention never deletes drafts, keeps correspondence a year, and ignores T
   const test100 = await add("test", "sent", old);
   const pending400 = await add("reply", "pending", veryOld);
 
-  await runEmailDispatch({ store, send: null, fetchReceived: null });
+  await runEmailDispatch({ store, send: null });
   assert.ok(store.messages.has(draft), "drafts are never purged");
   assert.ok(store.messages.has(sent100), "sent correspondence kept for 365 days, trashed or not");
   assert.ok(!store.messages.has(sent400), "correspondence older than 365 days goes");

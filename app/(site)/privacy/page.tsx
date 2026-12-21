@@ -6,7 +6,8 @@
 //   - complaint fields/retention -> app/(site)/complaints/actions.ts,
 //     lib/complaints-cleanup.ts (retention days come live from
 //     site_settings.complaint_expiration_days, same default of 7)
-//   - optional complaint email + receipt, Resend as processor, email log
+//   - optional complaint email + receipt, Brevo as processor (sending and
+//     receiving; lib/email/transport.ts, lib/email/brevo-inbound.ts), email log
 //     deleted with the complaint -> lib/email/complaint-emails.ts,
 //     email_messages ON DELETE CASCADE (20261017000000_email_system.sql)
 //   - email exchanged with the office (Admin > Emails: received mail,
@@ -108,7 +109,7 @@ export default async function PrivacyPage() {
               If you give an email address, we send one automatic confirmation to it with your
               reference number and the time of submission (never the content of your complaint), and
               the office may use it to reply to you. The confirmation is sent through our email
-              provider, Resend.
+              provider, Brevo.
             </p>
             <p>
               Your IP address is checked briefly in server memory to block spam (a limit on how many
@@ -118,13 +119,13 @@ export default async function PrivacyPage() {
               Complaints and their attachments are <strong>permanently deleted {retentionDays} days</strong>{" "}
               after submission, together with the record of any confirmation email. They are stored
               with our service providers: Supabase (database), Cloudflare R2 (attachments), Render
-              (hosting) and Resend (email delivery, which keeps its own delivery records for up to 30
-              days).
+              (hosting) and Brevo (email: it sends the office&apos;s emails and receives the emails you
+              send to the office).
             </p>
             <p>
-              If you exchange emails with the office (for example, it writes to you, or you write to an
-              @janatardipak.com address), those emails are kept separately from your complaint, for up to
-              one year, and are visible only to authorised staff.
+              If you exchange emails with the office (for example, it writes to you, or you write to the
+              office&apos;s email address at janatardipak.com), those emails are kept separately from your
+              complaint, for up to one year, and are visible only to authorised staff.
             </p>
           </Section>
 

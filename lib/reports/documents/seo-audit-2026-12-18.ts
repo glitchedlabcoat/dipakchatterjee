@@ -101,7 +101,7 @@ The first four are low-complexity code changes with no dependencies. Together th
 
 ## Architecture as verified (differences from the historical description)
 
-The stack matches the description: Next.js App Router (**16.4.2**), React 19, TypeScript, Tailwind 4, Supabase, Cloudflare R2, Resend, Render, and DNS at Hostinger. Differences worth knowing:
+The stack matches the description: Next.js App Router (**16.4.2**), React 19, TypeScript, Tailwind 4, Supabase, Cloudflare R2, the previous email provider, Render, and DNS at Hostinger. Differences worth knowing:
 
 - Public media is served from R2's **\`r2.dev\` development URL**, not a custom domain ([TS-12](TECHNICAL-SEO.md#ts-12)).
 - The Render service runs in **US West** while its visitors are in India. The HTML can't be cached, because of the per-request CSP nonce ([PF-04](PERFORMANCE.md#pf-04)).
@@ -193,7 +193,7 @@ Related reports: [EXECUTIVE-SUMMARY.md](EXECUTIVE-SUMMARY.md) · [ON-PAGE-SEO.md
 | Framework | Next.js App Router | **Next.js 16.4.2**, App Router, Turbopack build; React 19; TypeScript 5; Tailwind CSS 4. Request middleware lives in \`proxy.ts\` (Next 16 replaces \`middleware.ts\`). | Source: \`package.json\`, \`node_modules/next/package.json\` |
 | Database / auth | Supabase | Confirmed. Public pages read through a cookie-free anon client wrapped in \`unstable_cache\` (600 s) with tag-based invalidation from admin saves. | Source: \`utils/supabase/public.ts\`, \`lib/cache.ts:44-82\` |
 | Media | Cloudflare R2 | Confirmed, but the public bucket is served from an **\`r2.dev\` development URL** (\`pub-83167c00…r2.dev\`), not a custom domain. Legacy Supabase Storage URLs are still allowed. | Live: every image URL; Source: \`next.config.ts:25-38\`, \`.env.example\` (\`R2_PUBLIC_DOMAIN\` "e.g. pub-xxxxxxxx.r2.dev") |
-| Email | Resend | Confirmed (not SEO-relevant). | Source: \`lib/email/resend.ts\` |
+| Email | The previous email provider | Confirmed (not SEO-relevant). | Source: the previous provider's client (removed in v1.25.0) |
 | Hosting | Render | Confirmed: \`x-render-origin-server: Render\` and \`rndr-id\` headers; \`www\` CNAME → \`dipakchatterjee.onrender.com\` → \`gcp-us-west1-1.origin.onrender.com\` (US West region, inferred from the hostname). \`output: "standalone"\`. No \`render.yaml\` in the repo, so the service configuration lives in the Render dashboard and was not inspected. | Live: headers, DNS |
 | DNS | Hostinger | Confirmed: nameservers \`hermes.dns-parking.com\`, \`artemis.dns-parking.com\`. | Live: DNS |
 | Cloudflare | R2 only | Consistent. The \`Server: cloudflare\` and \`CF-RAY\` headers on HTML responses come from **Render's own edge** (served from Mumbai, \`BOM\`), not an owner-managed Cloudflare zone. The domain's nameservers are Hostinger's. | Live: headers, DNS |
@@ -283,7 +283,7 @@ There is none:
 | \`/dashboard/*\` | Reserved admin prefix | Not indexed | Redirect (Source); not in robots.txt |
 | \`/api/posts\` | Public JSON (View More batches) | Not indexed | Not disallowed |
 | \`/api/ping\` | Uptime keep-alive | Not indexed | Not disallowed |
-| \`/api/cron/*\`, \`/api/webhooks/resend\`, \`/api/admin/*\`, \`/api/complaints/upload-url\` | Internal | Not indexed | Secret- or session-gated, mostly POST (Source) |
+| \`/api/cron/*\`, the previous provider's webhook route (removed in v1.25.0), \`/api/admin/*\`, \`/api/complaints/upload-url\` | Internal | Not indexed | Secret- or session-gated, mostly POST (Source) |
 | Server actions (complaints, admin) | Internal | n/a | POST to page URLs; not crawlable |
 | \`/robots.txt\`, \`/sitemap.xml\`, \`/icon/32\`, \`/icon/48\`, \`/favicon.ico\` | Metadata | n/a | 200 |
 | Any unmatched path | Not found | Not indexed | 404 + \`noindex\` ✔ |

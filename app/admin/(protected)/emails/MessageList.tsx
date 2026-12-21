@@ -9,12 +9,13 @@
 import Link from "next/link";
 import { Inbox as InboxIcon, Reply } from "lucide-react";
 import { draftRecipientsToInput } from "@/lib/email/mailbox";
+import { displayedError } from "@/lib/email/history";
 import RetryButton from "./settings/RetryButton";
 import TrashButton from "./TrashButton";
 import { KIND_LABELS, StatusBadge, formatWhen } from "./shared";
 
 export const MESSAGE_LIST_COLUMNS =
-  "id, kind, status, to_addresses, subject, created_at, updated_at, queued_at, sent_at, last_event_at, last_error, attempts, next_attempt_at, trashed_at, inbound_id";
+  "id, kind, status, to_addresses, subject, created_at, updated_at, queued_at, sent_at, last_event_at, last_error, provider_message_id, attempts, next_attempt_at, trashed_at, inbound_id";
 
 export type MessageListRow = {
   id: string;
@@ -28,6 +29,7 @@ export type MessageListRow = {
   sent_at: string | null;
   last_event_at: string | null;
   last_error: string | null;
+  provider_message_id: string | null;
   attempts: number;
   next_attempt_at: string;
   trashed_at: string | null;
@@ -84,7 +86,7 @@ export function MessageRow({ row, section }: { row: MessageListRow; section: Sec
         </span>
       </div>
       <p className="text-xs text-ink-400 mt-1 break-all">{to ? `To ${to}` : "No recipients yet"}</p>
-      {row.last_error && section !== "sent" && <p className="text-xs text-rust mt-1 break-words">{row.last_error}</p>}
+      {displayedError(row) && section !== "sent" && <p className="text-xs text-rust mt-1 break-words">{displayedError(row)}</p>}
       {section === "outbox" && row.attempts > 0 && <p className="text-xs text-ink-400 mt-1">Attempts: {row.attempts}</p>}
       {(canRetry || section === "trash") && (
         <div className="mt-2 flex flex-wrap gap-2">

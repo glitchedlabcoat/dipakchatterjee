@@ -1,8 +1,8 @@
 // app/admin/(protected)/emails/page.tsx
 //
-// Inbox: mail received at the verified domain, through Brevo's inbound
-// parsing (BREVO_INBOUND_ENABLED, lib/email/brevo-inbound.ts) or Resend
-// (RESEND_INBOUND_ENABLED, lib/email/inbound.ts). Bounded: 25 per page, newest first, with a
+// Inbox: mail received at the verified domain (or its receiving
+// subdomain) through Brevo's inbound parsing (BREVO_INBOUND_ENABLED,
+// lib/email/brevo-inbound.ts). Bounded: 25 per page, newest first, with a
 // subject/sender search and an unread filter; trashed mail is in
 // Trashed instead. Reads go through the signed-in user's client, so RLS
 // (is_admin(): any dashboard profile) applies on top of the layout's own
@@ -74,7 +74,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
       <EmailsHeader
         active="inbox"
         title="Inbox"
-        description={`Messages sent to addresses at @${domain}${provider.inboundProvider ? `, received through ${provider.inboundProvider === "brevo" ? "Brevo" : "Resend"}` : ""}.`}
+        description={`Messages sent to addresses at @${domain}${provider.inboundEnabled ? ", received through Brevo" : ""}.`}
       />
 
       {isMissingTable(error) && <MigrationNotice />}
@@ -95,7 +95,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         </Notice>
       )}
 
-      {provider.inboundProvider === "brevo" && !provider.brevoWebhookConfigured && !isMissingTable(error) && (
+      {provider.inboundEnabled && !provider.webhookConfigured && !isMissingTable(error) && (
         <Notice tone="warn" title="Receiving isn't connected yet">
           <p>
             Receiving through Brevo is switched on, but <code className="text-xs">BREVO_WEBHOOK_TOKEN</code> isn&apos;t set
@@ -103,18 +103,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             doesn&apos;t reach this inbox.
           </p>
           <p>Sending (receipts, notifications, reminders and New message) works without it.</p>
-        </Notice>
-      )}
-
-      {provider.inboundProvider === "resend" && !provider.webhookConfigured && !isMissingTable(error) && (
-        <Notice tone="warn" title="Receiving isn't connected yet">
-          <p>
-            Mail sent to @{domain} does not reach this inbox until three things are set up: receiving is turned on for
-            the domain in Resend and its MX record is added at the DNS provider; a Resend webhook points at{" "}
-            <code className="text-xs">https://janatardipak.com/api/webhooks/resend</code>; and that webhook&apos;s signing
-            secret is set on Render as <code className="text-xs">RESEND_WEBHOOK_SECRET</code>.
-          </p>
-          <p>Sending (receipts, notifications, reminders and New message) works without any of this.</p>
         </Notice>
       )}
 

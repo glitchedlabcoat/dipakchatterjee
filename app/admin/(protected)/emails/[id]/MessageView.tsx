@@ -22,7 +22,6 @@ export default function MessageView({
   htmlDocument,
   blockedImages,
   bodyStatus,
-  bodyError,
   truncated,
   fullCopyNote,
 }: {
@@ -32,7 +31,6 @@ export default function MessageView({
   htmlDocument: string | null;
   blockedImages: number;
   bodyStatus: string;
-  bodyError: string | null;
   truncated: boolean;
   /** Where the full text of a shortened message can still be found, if anywhere. */
   fullCopyNote: string;
@@ -106,13 +104,11 @@ export default function MessageView({
         </p>
       )}
 
-      {bodyStatus === "pending" && !text && !htmlDocument ? (
+      {bodyStatus !== "fetched" && !text && !htmlDocument ? (
+        // Only messages received before the switch to Brevo can lack a body:
+        // Brevo delivers it with the message, and nothing is downloaded later.
         <p className="text-sm text-ink-400 border border-dashed border-line rounded-lg p-6">
-          The message body is still being downloaded from the email provider. Refresh in a minute.
-        </p>
-      ) : bodyStatus === "failed" && !text && !htmlDocument ? (
-        <p className="text-sm text-rust border border-dashed border-rust/40 rounded-lg p-6">
-          The message body couldn&apos;t be downloaded{bodyError ? `: ${bodyError}` : "."}
+          The body of this message isn&apos;t available on this site.
         </p>
       ) : view === "html" && htmlDocument ? (
         <div>

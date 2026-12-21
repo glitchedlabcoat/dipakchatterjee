@@ -1,34 +1,34 @@
 # Email system: setup and operations
 
-How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, and 2026-12-21 for the switch to Brevo (next section; where older text below says Resend, read "the email provider" unless it is about the Inbox or rollback). Secrets are never written here, only their names. A click-by-click setup guide for Resend and Hostinger is kept outside the repository (`outputs/RESEND_EMAIL_SETUP_GUIDE.md` in the working copy).
+How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, 2026-12-21 for Brevo, and 2026-12-21 again when Brevo became the only email provider. Secrets are never written here, only their names.
 
-## Email provider: Brevo (prepared 21 December 2026)
+## Email provider: Brevo (the only one)
 
-Every email the site sends goes through **Brevo** once `BREVO_API_KEY` is set on Render. Until then it keeps going through Resend, exactly as before. Nothing switches between the two by itself (`lib/email/transport.ts`).
+Every email the site sends and receives goes through **Brevo**. There is no second provider and no fallback (`lib/email/transport.ts`). While `BREVO_API_KEY` or `BREVO_FROM_EMAIL` is unset, nothing is sent: queued email is recorded as "not sent" with the reason, and the admin login code fails closed in production.
 
-| Email | Provider once `BREVO_API_KEY` is set |
+| Email | How it goes through Brevo |
 |---|---|
-| Citizen receipt, office notification, reminders | Brevo, through the outbox |
-| New Message, Reply, test email | Brevo, through the outbox |
-| Admin login code (2FA) | Brevo, sent directly (never queued: a code is valid for 5 minutes) |
-| Delivery reports | Brevo's webhook at `/api/webhooks/brevo`. The Resend webhook stays for messages Resend sent. |
+| Citizen receipt, office notification, reminders | Through the outbox |
+| New Message, Reply, test email | Through the outbox |
+| Admin login code (2FA) | Sent directly (never queued: a code is valid for 5 minutes) |
+| Delivery reports | Brevo's transactional webhook at `/api/webhooks/brevo` |
 | Received mail (Inbox) | Brevo's inbound parsing at `/api/webhooks/brevo/inbound`, once `BREVO_INBOUND_ENABLED=true` and the receiving subdomain's MX records exist (see "Receiving through Brevo"). **Off until then.** |
 
-**Duplicate safety.** Brevo has no idempotency key (unlike Resend's `Idempotency-Key`), so the outbox never re-sends a Brevo message whose outcome is unknown:
+**Duplicate safety.** Brevo documents no idempotency key for sending (checked 21 December 2026), so the outbox never re-sends a message whose outcome is unknown:
 - A 429 (rate limit) or a connection that never opened is retried automatically, because Brevo definitely didn't take the message.
-- A timeout, a dropped connection or a 5xx marks the message **failed**, with "Outcome unknown: Brevo may have accepted it". So does a send interrupted mid-way, or a message Resend had already tried before the switch.
+- A timeout, a dropped connection or a 5xx marks the message **failed**, with "Outcome unknown: Brevo may have accepted it". So does a send interrupted mid-way, and so does a message the previous email provider had already tried before the switch.
 - An administrator checks Brevo's transactional logs and presses **Retry** only if it wasn't sent.
 
 The result: a receipt is never sent twice because of a timeout; at worst it waits for a person to decide.
 
-**Admin login code.** Sent through the same provider. If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with the provider's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed.
+**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. Because login needs Brevo, unsetting `BREVO_API_KEY` in production also stops administrators from signing in.
 
-**At the switch.** Queued messages that were never tried go out through Brevo. Messages Resend already tried are not re-sent automatically, because Resend may have delivered them; they show as failed with that explanation.
+**Messages from before the switch.** Queued messages that were never tried go out through Brevo. Messages the previous email provider already tried are not re-sent automatically, because it may have delivered them; they show as failed with that explanation. Messages it accepted keep their last status (delivery reports from it are no longer received), and the dashboard describes them as "Accepted by the previous email provider", never by its name.
 
 ### Setting up Brevo (owner; needs Brevo access)
 
-1. **Domain.** Authenticate `janatardipak.com` in Brevo (senders and domains). Brevo shows DKIM/DMARC records to add at Hostinger. This is a DNS change, not done here. Keep Resend's existing records until Resend is retired.
-2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <office@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. If Brevo's "Authorised IPs" blocking is on, Render's outbound IPs must be listed, or every send is refused.
+1. **Domain.** Authenticate `janatardipak.com` in Brevo (senders and domains), and add the sender address used in `BREVO_FROM_EMAIL` as a Brevo sender. Brevo shows DKIM/DMARC records to add at Hostinger; that is a DNS change, not done here.
+2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <office@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. If Brevo's "Authorised IPs" blocking is on, Render's outbound IPs must be listed, or every send (and every login code) is refused.
 3. **Delivery reports.** Generate a token (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), set it on Render as `BREVO_WEBHOOK_TOKEN`, and create the webhook with Brevo's API. Run this from your own terminal with the key and token in environment variables, so neither is typed into a file:
 
    ```sh
@@ -40,8 +40,8 @@ The result: a receipt is never sent twice because of a timeout; at worst it wait
           "headers":[{"key":"X-Webhook-Token","value":"'"$BREVO_WEBHOOK_TOKEN"'"}]}'
    ```
 
-   Leave `batched` off. The route also accepts the token as `Authorization: Bearer <token>`, but Brevo doesn't document which `auth` types its webhooks support (checked 21 December 2026), so the custom header above is the documented route. Brevo signs nothing (no HMAC, no timestamp): the token is the only proof a request came from Brevo. A replayed request can only move a status forward to one Brevo really reported. Opens, clicks and unsubscribes are ignored (don't subscribe to them).
-4. **Check.** Settings → Provider status should say Brevo, and Delivery reports should be green. Send a test email to yourself; it says which provider sent it.
+   Leave `batched` off. The route also accepts the token as `Authorization: Bearer <token>` (Brevo's `auth` option), but Brevo doesn't document which `auth` types it supports, so the custom header above is the documented route. Brevo signs nothing (no HMAC, no timestamp): the token is the only proof a request came from Brevo. A replayed request can only move a status forward to one Brevo really reported. Opens, clicks and unsubscribes are ignored (don't subscribe to them).
+4. **Check.** Settings → Provider status should show Brevo, the default sender and Delivery reports in green. Send a test email to yourself; it says it was sent through Brevo.
 
 | Brevo event | Status shown |
 |---|---|
@@ -53,9 +53,11 @@ The result: a receipt is never sent twice because of a timeout; at worst it wait
 | `spam` | Marked as spam |
 | `error` | Failed |
 
+A message is shown as delivered only after Brevo's `delivered` event; until then it is "Accepted for delivery".
+
 ### Receiving through Brevo (owner; needs Brevo access and a DNS change)
 
-The Inbox can receive through Brevo's inbound parsing at `/api/webhooks/brevo/inbound`. It stays off until `BREVO_INBOUND_ENABLED=true` is set on Render. Until then, received mail is acknowledged and dropped.
+The Inbox receives through Brevo's inbound parsing at `/api/webhooks/brevo/inbound`. It stays off until `BREVO_INBOUND_ENABLED=true` is set on Render. Until then, received mail is acknowledged and dropped.
 
 1. **Receiving address.** Brevo requires a receiving domain different from the sending domain, so use a subdomain such as `reply.janatardipak.com`. The office's receiving address then becomes e.g. `office@reply.janatardipak.com`. The site only keeps mail addressed to the site's domain or its subdomains.
 2. **DNS (at Hostinger).** Add two MX records on that subdomain: `reply` → `inbound1.sendinblue.com` (priority 10) and `reply` → `inbound2.sendinblue.com` (priority 20). The root domain's records are untouched. Changes can take several hours to propagate.
@@ -69,31 +71,41 @@ The Inbox can receive through Brevo's inbound parsing at `/api/webhooks/brevo/in
           "headers":[{"key":"X-Webhook-Token","value":"'"$BREVO_WEBHOOK_TOKEN"'"}]}'
    ```
 
-   Brevo's docs list custom `headers` for webhooks in general, but don't say they are sent for inbound webhooks (checked 21 December 2026). If they aren't, the route refuses every message (401, shown in Render's request log for `/api/webhooks/brevo/inbound`) and nothing is stored. It fails closed and never accepts mail without the token.
-4. **Turn it on.** Set `BREVO_INBOUND_ENABLED=true` on Render.
-5. **Optional.** In Settings, set **Reply-to address** to the receiving address, so citizens' replies come back into the Inbox instead of the office's Gmail.
-6. **Test.** Send a message from your own mailbox to the receiving address; it should appear in the Inbox within a minute.
+4. **Prove the token arrives, with receiving still off.** Brevo's docs list custom `headers` for webhooks in general, but don't say they are sent for inbound webhooks (checked 21 December 2026). So, with `BREVO_INBOUND_ENABLED` still unset, send a message from your own mailbox to the receiving address and search Render's logs for `[brevo-inbound]`:
+   - `[brevo-inbound] token verified; receiving is off (BREVO_INBOUND_ENABLED), so nothing was stored` → the token arrives. Go on to step 5.
+   - `[brevo-inbound] 401: the webhook token was missing or wrong; nothing stored` → it doesn't. Keep receiving off. Brevo's `auth` option (`"auth":{"type":"bearer","token":"…"}`) is the other documented field and the route accepts it too; try it on the webhook, and repeat this step. If neither works, the route keeps refusing everything: the only alternative is a secret in the webhook URL itself, which needs a code change and an owner decision, because URLs are more likely to end up in logs than headers.
+   - Nothing at all → the MX records or the webhook aren't in place yet.
+
+   These log lines never contain the message, an address or the token.
+5. **Turn it on.** Set `BREVO_INBOUND_ENABLED=true` on Render.
+6. **Optional.** In Settings, set **Reply-to address** to the receiving address, so citizens' replies come back into the Inbox instead of the office's Gmail.
+7. **Test.** Send another message from your own mailbox to the receiving address; it should appear in the Inbox within a minute, and Render's log shows `[brevo-inbound] token verified; stored 1, …`.
 
 What is kept and shown:
-- **Body:** the text and HTML body arrive with the webhook, so nothing is downloaded later. HTML is sanitised and shown in a sandboxed frame, as before.
+- **Body:** the text and HTML body arrive with the webhook, so nothing is downloaded later. HTML is sanitised and shown in a sandboxed frame.
 - **Attachments:** listed by name, type and size only. Brevo's download tokens are not stored, so attachments can't be opened from the site.
-- **Sender verification:** Brevo doesn't report SPF/DKIM/DMARC for inbound mail. Those messages show "Sender not verified" instead.
+- **Sender verification:** Brevo doesn't report SPF/DKIM/DMARC for inbound mail. Those messages show "Sender not verified".
 - **Duplicates:** a retried delivery is stored once, by Brevo's id.
-- **Retention:** received mail is deleted after 365 days, as before.
+- **Retention:** received mail is deleted after 365 days.
 
-### Rollback to Resend
+### Cutover to Brevo only (owner; in this order)
 
-Unset `BREVO_API_KEY` on Render, keeping `RESEND_API_KEY` and `RESEND_FROM_EMAIL` set. The next send goes through Resend; nothing else changes. Messages Brevo already took keep their status, and their later reports still arrive while `BREVO_WEBHOOK_TOKEN` stays set.
+1. **Approvals.** Mr. Dipak approves the privacy wording that names Brevo (see "Retention and privacy"). Nothing is deployed before that.
+2. **Brevo first, on the version already live.** Set `BREVO_API_KEY`, `BREVO_FROM_EMAIL` and `BREVO_WEBHOOK_TOKEN` on Render and create the delivery webhook ("Setting up Brevo"). The version live since 21 December 2026 already sends through Brevo once its key is set, so this moves sending to Brevo before any code changes.
+3. **Verify.** Settings shows Brevo, the sender and Delivery reports in green; a test email arrives; signing out and in again delivers the login code. If the login code doesn't arrive, unset `BREVO_API_KEY` to go back to how it was, and fix Brevo first.
+4. **Let the queue settle.** In Outbox and Settings → System email history, wait until nothing is queued or sending. Review any "Not sent automatically" or "Outcome unknown" row (check the matching provider's records) before pressing Retry.
+5. **Deploy the Brevo-only version**, then repeat step 3.
+6. **Retire the previous provider** (below), and turn on receiving whenever wanted ("Receiving through Brevo").
 
-### Retiring Resend (later; owner decision)
+### Retiring the previous email provider (owner, after the Brevo-only deployment is verified)
 
-Only once no rollback is wanted and no message still depends on Resend:
-1. Remove `RESEND_API_KEY` and `RESEND_WEBHOOK_SECRET` from Render, and delete the Resend webhook.
-2. Move the Inbox to Brevo first ("Receiving through Brevo") or keep it off; then `RESEND_INBOUND_ENABLED` and Resend's receiving can go.
-3. Then remove `lib/email/resend.ts`, `lib/email/webhook-signature.ts` and `app/api/webhooks/resend/`, and Resend's DNS records (`send.janatardipak.com`, `resend._domainkey`).
-4. Optionally deactivate the Resend account.
+The code reads none of the previous email provider's settings. After the Brevo-only version is deployed and verified (Settings green, a test email and a login code received):
+1. Remove the previous provider's four environment variables (its API key, sender, webhook secret and inbox switch) from Render.
+2. Delete its webhook in its dashboard; the site no longer has a route for it.
+3. Remove its DNS records at Hostinger (its sending subdomain records and its DKIM record), once nothing else uses them.
+4. Keep access to its account until every "Not sent automatically" message from before the switch has been checked in its logs, then deactivate it if wanted.
 
-**Limits.** The site's own caps are unchanged: 50 complaint emails and 50 administrator sends a day, at most 100 together. Brevo's plan limits weren't verified here; check the account's plan covers 100 a day.
+**Limits.** The site's own caps are unchanged: 50 complaint emails and 50 administrator sends a day, at most 100 together. Brevo's plan limits weren't verified here; check the account's plan covers 100 a day. A larger Brevo allowance is not a reason to raise the caps.
 
 ## What it does
 
@@ -102,7 +114,7 @@ Only once no rollback is wanted and no message still depends on Resend:
 | **A. Citizen receipt.** An optional email field on `/complaints`. If filled, the citizen gets an email with the reference number, submission time and office contact. It never includes the complaint text, phone number, attachments or any link to the complaint. | `lib/email/complaint-emails.ts`, `templates.ts` | Migration, `BREVO_API_KEY`, `BREVO_FROM_EMAIL` |
 | **B. Office notification.** Every new complaint emails the notification recipient its reference, time, attachment count, and a button to `/admin/complaints?complaint=<id>`. That page still requires a dashboard login; the link is not public. | same | same, plus a recipient set in Settings |
 | **C. Reminders.** A summary of unresolved complaints, sent daily, weekly, monthly, every N days or every N months at a set time and timezone (default Asia/Kolkata). At most one email per scheduled occurrence. | `lib/email/schedule.ts`, `reminders.ts`, `/api/cron/email` | same, plus `CRON_SECRET` and a scheduler |
-| **D. Inbound mail.** Mail sent to `@janatardipak.com` appears in the dashboard inbox and can be answered. **Turned off for now** (2026-10-18: the office doesn't receive mail at the domain); the webhooks acknowledge and drop received mail and the Inbox says receiving is off. Since 2026-12-21 it can receive through Brevo (preferred) or Resend. | `/api/webhooks/brevo/inbound`, `lib/email/brevo-inbound.ts`; or `/api/webhooks/resend`; both store through `lib/email/inbound.ts` | Brevo: `BREVO_INBOUND_ENABLED=true`, a receiving subdomain with Brevo's MX records, the inbound webhook, `BREVO_WEBHOOK_TOKEN`. Resend: `RESEND_INBOUND_ENABLED=true`, receiving enabled in Resend, an MX record, a webhook, `RESEND_WEBHOOK_SECRET`, a Full-access API key |
+| **D. Inbound mail.** Mail sent to the receiving address appears in the dashboard inbox and can be answered. **Turned off for now** (2026-10-18: the office doesn't receive mail at the domain); the webhook acknowledges and drops received mail and the Inbox says receiving is off. | `/api/webhooks/brevo/inbound`, `lib/email/brevo-inbound.ts`, stored through `lib/email/inbound.ts` | `BREVO_INBOUND_ENABLED=true`, a receiving subdomain with Brevo's MX records, the inbound webhook, `BREVO_WEBHOOK_TOKEN` |
 | **E. Dashboard.** `/admin/emails` has six sections: **Inbox**, **Drafts**, **Outbox**, **Sent**, **Trashed** and **New Message**, plus a Settings link (sender, recipient, toggles, schedule, a test email and the history of system emails). | `app/admin/(protected)/emails/`, rules in `lib/email/mailbox.ts` | Migration |
 
 ### The six sections
@@ -111,8 +123,8 @@ Only once no rollback is wanted and no message still depends on Resend:
 |---|---|---|
 | Inbox | Received mail, not trashed. Search by sender or subject; unread filter. | Open, read safely, reply, mark unread, Move to Trashed |
 | Drafts | Messages saved with **Save draft** in New Message (stored in the database, so they survive reloads, other browsers and redeploys; shared by all administrators). | Open to keep writing or send; Discard (to Trashed) |
-| Outbox | An administrator's messages, replies and test emails that the email provider hasn't accepted yet: queued, sending, failed, not sent. | Retry (failed/not sent); Move to Trashed (failed only, never while queued or sending) |
-| Sent | The same, once the provider accepted them, with the latest delivery report (Accepted for delivery → Delivered / Delayed / Bounced / Marked as spam / Suppressed / Failed). | Open, Move to Trashed (doesn't recall the email) |
+| Outbox | An administrator's messages, replies and test emails that Brevo hasn't accepted yet: queued, sending, failed, not sent. | Retry (failed/not sent); Move to Trashed (failed only, never while queued or sending) |
+| Sent | The same, once Brevo accepted them, with the latest delivery report (Accepted for delivery → Delivered / Delayed / Bounced / Marked as spam / Suppressed / Failed). | Open, Move to Trashed (doesn't recall the email) |
 | Trashed | Anything moved there. Soft delete: nothing is removed. | Restore (back to the section it came from) |
 | New Message | Composer: To (up to 10), Subject (200), plain-text Message (20,000). | Send, Save draft, Discard |
 
@@ -120,39 +132,38 @@ Citizen receipts, new-complaint notifications and reminders never appear in thes
 
 **Access.** Every dashboard administrator (any profile, role ADMIN or USER) has full access to the whole Emails section: reading, drafting, sending, replying, retrying, trashing and Settings. Every server action checks `requireAdmin()` itself, the page layout redirects anyone without a profile to `/admin/login`, and the database's read policies use the same rule (`is_admin()` = "has a profile"). Nobody else (no session, or a session without a profile) can read or do anything. `requireOwner` is not used anywhere in the Emails section.
 
-**Exactly-once sending.** A composition gets one id in the browser; its row's unique `dedupe_key` (`compose:<id>`) is also Resend's `Idempotency-Key` while Resend sends; Brevo has no such key, so with Brevo an unknown outcome is never retried automatically (see Email provider above). Sending a draft is a compare-and-set from `draft` to `pending`, so a double-click, a retried request or two administrators pressing Send at once still send one email. Editing a draft checks the version you loaded (`updated_at`), so a save from an older tab is refused instead of overwriting newer text.
+**Exactly-once sending.** A composition gets one id in the browser, and its row's unique `dedupe_key` (`compose:<id>`) means it can only be queued once. Brevo has no idempotency key, so an unknown outcome is never retried automatically (see Email provider above). Sending a draft is a compare-and-set from `draft` to `pending`, so a double-click, a retried request or two administrators pressing Send at once still send one email. Editing a draft checks the version you loaded (`updated_at`), so a save from an older tab is refused instead of overwriting newer text.
 
 **Limits.** New messages and replies: 20 an hour and 50 a day, shared by all administrators, counted when a message enters the Outbox (`queued_at`), so drafts don't use the limit and old drafts can't be stockpiled past it. Test emails: 5 an hour.
 
-**Anti-abuse on the public form.** `/complaints` accepts 5 submissions an hour per visitor (30 attachment uploads), keyed on Cloudflare's `CF-Connecting-IP` (`lib/client-ip.ts`; IPv6 by /64). A probe of production on 2026-10-18 showed a visitor can't forge that header, while the leftmost `X-Forwarded-For` entry, used before, was theirs to choose. The emails a complaint triggers are capped too, so a flood of complaints can't flood the office's inbox or use up the email provider's quota:
+**Anti-abuse on the public form.** `/complaints` accepts 5 submissions an hour per visitor (30 attachment uploads), keyed on Cloudflare's `CF-Connecting-IP` (`lib/client-ip.ts`; IPv6 by /64). A probe of production on 2026-10-18 showed a visitor can't forge that header, while the leftmost `X-Forwarded-For` entry, used before, was theirs to choose. The emails a complaint triggers are capped too, so a flood of complaints can't flood the office's inbox or use up the email quota:
 
 | Email | Cap |
 |---|---|
 | Citizen receipt | 3 per address per 24 hours; 20 an hour site-wide |
 | Office notification | 30 an hour |
-| Receipts and notifications together | 50 per 24 hours (sized as half of Resend's free 100 a day, the other half left for the 50 a day administrators can send; deliberately unchanged with Brevo) |
+| Receipts and notifications together | 50 per 24 hours (sized as half of a 100-a-day plan, the other half left for the 50 a day administrators can send; deliberately unchanged with Brevo) |
 
 A capped email is recorded as "skipped" with the reason (Settings → System email history); the complaint itself is always saved and appears in Complaints. Skipped rows don't count toward any cap. The counters are in-memory per server process for the per-visitor limit (one Render instance) and in the database for the email caps.
 
 ### How sending works
 
-Every email is first written to `email_messages` (an outbox), then sent through the provider's REST API (Brevo once `BREVO_API_KEY` is set, otherwise Resend).
+Every email is first written to `email_messages` (an outbox), then sent through Brevo's REST API.
 
-- **Receipts and notifications** are sent straight after the complaint is saved, in the background, so the citizen never waits on the provider.
+- **Receipts and notifications** are sent straight after the complaint is saved, in the background, so the citizen never waits on Brevo.
 - **New messages, replies and test emails** are sent the moment you press Send.
-- **Failures are retried by the scheduler** after 1 min, 5 min, 30 min, 2 h and 6 h. A message is given up on after 6 attempts or 23 hours. With Resend each retry carries the same `Idempotency-Key`, so Resend never delivers a message twice. With Brevo only failures where Brevo definitely didn't take the message are retried; an unknown outcome waits for an administrator (see Email provider above).
-- **Delivery reports from the provider** (delivered, bounced and so on) update each row's status, provided the webhook is set up.
+- **Definite refusals are retried by the scheduler** after 1 min, 5 min, 30 min, 2 h and 6 h. A message is given up on after 6 attempts or 23 hours. An unknown outcome is never retried automatically; it waits for an administrator (see Email provider above).
+- **Delivery reports from Brevo** (delivered, bounced and so on) update each row's status, provided the webhook is set up.
 
 ## Status
 
 | | Status |
 |---|---|
-| Code for A–E | Done. Type-check, lint and build pass; 98 unit tests; the migration tested on a disposable Postgres (PGlite); end-to-end and headless-browser runs against mock Supabase and Resend. |
-| Tested against real Resend, Supabase or DNS | **No.** Nothing real has been sent or changed by us. |
+| Code for A–E | Done, Brevo only. Type-check, lint and build pass; unit tests with Brevo and Supabase mocked; the migration tested on a disposable Postgres (PGlite). |
+| Tested against real Brevo, Supabase or DNS | **No.** Nothing real has been sent or changed by us. |
 | Database migration | Applied in production on 2026-10-18, but from the **2026-10-17 draft** of the file: a read-only check found `email_messages.queued_at`/`trashed_at`/`trashed_by` and `email_inbound.trashed_at`/`trashed_by` missing. Re-run the current file (Step 1); it is written to upgrade exactly that state. |
-| Render environment variables | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` and `CRON_SECRET` set on Render on 2026-10-18 (Step 2). `BREVO_*`: **not set yet**; the owner sets them at the switch. |
-| Brevo | Code for sending, delivery reports and receiving ready and tested with mocks (2026-12-21). **Nothing sent or received through Brevo yet**; webhooks not created; no receiving subdomain or MX records; domain authentication in Brevo not checked. |
-| Resend webhook | **Not done yet** (Step 3). Receiving and its MX record: **not wanted for now** (Feature D is off). |
+| Render environment variables | `CRON_SECRET` and the previous email provider's variables were set on 2026-10-18. `BREVO_*`: **not set yet**; the owner sets them before the Brevo-only version is deployed (see "Cutover to Brevo only"). |
+| Brevo | Sending, delivery reports and receiving ready and tested with mocks (2026-12-21). **Nothing sent or received through Brevo yet**; webhooks not created; no receiving subdomain or MX records. |
 | Scheduler | **Not set up.** Needs Supabase access and a choice of option (Step 5). |
 
 Without the migration, the site keeps working as before:
@@ -164,7 +175,7 @@ Deploying the code first is therefore safe, but applying the migration first is 
 
 ## Step 1: database migration (needs approval)
 
-File: `supabase/migrations/20261017000000_email_system.sql` (one file covers everything, including drafts and Trashed). Run it in the Supabase SQL editor. It is additive and idempotent: it only creates tables and columns that don't already exist, and drops or rewrites no data. Its last section replaces only the `email_messages_status` check (to allow `draft`) and is there so the file can be re-run safely. Checked 2026-10-18: none of these tables existed in production yet.
+File: `supabase/migrations/20261017000000_email_system.sql` (one file covers everything, including drafts and Trashed). Run it in the Supabase SQL editor. It is additive and idempotent: it only creates tables and columns that don't already exist, and drops or rewrites no data. Its last section replaces only the `email_messages_status` check (to allow `draft`) and is there so the file can be re-run safely. Checked 2026-10-18: none of these tables existed in production yet. Brevo needed no further migration.
 
 - `complaints.contact_email` (text, nullable): the optional citizen email (already present live).
 - `email_settings`: one row (`id = 'default'`) holding the sender, recipient, toggles, reminder schedule and the scheduler heartbeat. Defaults: confirmations on, notifications on, reminders **off**.
@@ -179,46 +190,36 @@ Before running it, check that the live `complaints` table looks like the repo's 
 
 | Name | Purpose |
 |---|---|
-| `BREVO_API_KEY` | Sends all mail, including the admin login code, while set. Unset → Resend sends (rollback). |
-| `BREVO_FROM_EMAIL` | The default sender while Brevo sends, e.g. `Dipak Chatterjee <office@janatardipak.com>`. Its domain must be authenticated in Brevo. Unset → `RESEND_FROM_EMAIL`'s address is used. It defines "our domain" just as `RESEND_FROM_EMAIL` does below. |
-| `BREVO_WEBHOOK_TOKEN` | Shared secret for `/api/webhooks/brevo` (Brevo sends it as `X-Webhook-Token`). At least 32 characters; unset or shorter → the route returns 404. Also authenticates `/api/webhooks/brevo/inbound`. |
-| `BREVO_INBOUND_ENABLED` | `true` turns receiving through Brevo on (the Inbox). Leave **unset** until the receiving subdomain's MX records and the inbound webhook exist; unset, received mail is acknowledged and dropped. |
-| `RESEND_API_KEY` | Rollback sender while `BREVO_API_KEY` is unset, and the Inbox's key. For the inbox, the key must have **Full access**; a "Sending access" key can send but probably can't download received messages, and the inbox shows that error if so. The same key is used by the admin login code (2FA). |
-| `RESEND_FROM_EMAIL` | The default sender while Resend sends, and the fallback when `BREVO_FROM_EMAIL` is unset, e.g. `Dipak Chatterjee <office@janatardipak.com>`. Its domain must be verified in Resend. It also defines "our domain": Settings only accepts sender addresses on it, and the webhook only stores mail addressed to it or its subdomains. The admin login code uses it too, so changing it changes that sender. |
-| `RESEND_WEBHOOK_SECRET` | The `whsec_…` signing secret of the Resend webhook (Step 3). Unset → `/api/webhooks/resend` returns 404. |
+| `BREVO_API_KEY` | Sends all mail, including the admin login code. Unset → nothing is sent, and in production administrators can't receive login codes. |
+| `BREVO_FROM_EMAIL` | **Required.** The default sender, e.g. `Dipak Chatterjee <office@janatardipak.com>`; it must be a sender verified in Brevo. It also defines "our domain": Settings only accepts sender addresses on it, and received mail is only kept when addressed to it or its subdomains. Unset → nothing is sent. |
+| `BREVO_WEBHOOK_TOKEN` | Shared secret for `/api/webhooks/brevo` and `/api/webhooks/brevo/inbound` (Brevo sends it as `X-Webhook-Token`, or as a bearer token). At least 32 characters; unset or shorter → both routes return 404. |
+| `BREVO_INBOUND_ENABLED` | `true` turns receiving on (the Inbox). Leave **unset** until the receiving subdomain's MX records and the inbound webhook exist and the token check in "Receiving through Brevo" has passed; unset, received mail is acknowledged and dropped. |
 | `CRON_SECRET` | The bearer token the scheduler sends to `/api/cron/email` (and the existing `/api/cron/purge-complaints`). Unset → both routes return 404. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
-| `RESEND_INBOUND_ENABLED` | Leave **unset** while the inbox is off. `true` turns receiving on (Feature D); do that only together with Step 3.3 and Step 4, and after bounding the received-body download in `lib/email/resend.ts`, which currently reads Resend's whole JSON response. |
 
 None of these go in the database, the repo or the admin UI. Settings only shows whether each one is set. The site URL used in email links is fixed in `lib/site-url.ts` (`https://janatardipak.com`).
 
-## Step 3: Resend configuration (rollback and Inbox only; needs Resend access)
+## Step 3: Brevo configuration
 
-For Brevo, see "Setting up Brevo" above. The Resend steps below matter only for rollback, for reports on messages Resend already sent, and for the (switched-off) Inbox.
-
-1. **Domain.** Resend → Domains → `janatardipak.com` must show **Verified**. DNS already has Resend's sending records (`send.janatardipak.com` and `resend._domainkey`), but the verification status could not be checked from here. Leave those records as they are.
-2. **Webhook.** Resend → Webhooks → add the endpoint `https://janatardipak.com/api/webhooks/resend` with these events: `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`. Add `email.received` only when the inbox is turned on. Copy its signing secret into `RESEND_WEBHOOK_SECRET` on Render. The Free plan allows one webhook endpoint, and this single endpoint handles all of these events.
-3. **Receiving (only for the inbox; off for now).** Turn on receiving for the domain. Resend then shows an MX record to add (Step 4). Mail is only accepted for the domain once that record exists, and the site only stores it with `RESEND_INBOUND_ENABLED=true`.
-4. **Plan limits.** The Free plan allows 3,000 emails a month and 100 a day, and **received mail counts toward the same quota**. A complaint with an email address uses 2 sends. If the daily cap is hit, messages wait and are retried after midnight UTC (the retry window is 23 hours). Pro is $20/month if volume grows. Resend's separate paid "Inboxes" product is not used.
+See "Setting up Brevo" and "Receiving through Brevo" above. Brevo's plan limits weren't checked here: make sure the account's plan covers about 100 emails a day. If Brevo answers 429, messages wait and are retried on the schedule above (within 23 hours).
 
 ## Step 4: DNS records (at Hostinger, not applied)
 
-The domain's nameservers are Hostinger's (`dns-parking.com`). A lookup on 2026-10-17 found **no MX records**, so nothing receives `@janatardipak.com` mail today and adding one disrupts no existing mailbox.
+The domain's nameservers are Hostinger's (`dns-parking.com`). A lookup on 2026-10-17 found **no MX records** on the root domain.
 
 | Record | Name | Value | When |
 |---|---|---|---|
-| MX | `@` (root) | Exactly what Resend shows after receiving is enabled, at the priority it gives | Only for the inbox (Feature D) |
+| Brevo domain authentication | as Brevo shows | as Brevo shows (DKIM, and its own verification record) | Before sending through Brevo |
+| MX | `reply` | `inbound1.sendinblue.com`, priority 10 | Only for the inbox (Feature D) |
+| MX | `reply` | `inbound2.sendinblue.com`, priority 20 | Only for the inbox (Feature D) |
 | TXT (optional) | `_dmarc` | e.g. `v=DMARC1; p=none; rua=mailto:<an address you read>` | Recommended for deliverability; start with `p=none` |
-
-To keep the root domain free of MX records, receiving can instead go on a subdomain (e.g. `inbox.janatardipak.com`). Addresses then become `…@inbox.janatardipak.com`, which the code already accepts.
 
 ## Step 5: scheduler
 
 `/api/cron/email` does one "tick":
 1. queue a due reminder;
-2. send due messages and retries;
-3. fetch inbound bodies the webhook couldn't;
-4. apply retention;
-5. record a heartbeat.
+2. send due messages and safe retries;
+3. apply retention;
+4. record a heartbeat.
 
 Every step is idempotent, so extra or overlapping calls are harmless. The route needs something outside the web process to call it, because Render free instances sleep and lose in-memory timers.
 
@@ -238,8 +239,8 @@ Notes:
 
 In `/admin/emails/settings` (any dashboard administrator):
 
-- **Sender name / Sender address.** The address must be on the verified domain. Leave it blank to use `BREVO_FROM_EMAIL` (or `RESEND_FROM_EMAIL` while rolled back).
-- **Reply-to address.** Where citizens' replies go. **It must be a mailbox that actually receives mail.** Until receiving (Step 3–4) is set up, `@janatardipak.com` addresses receive nothing, so use an address the office reads (e.g. its Gmail).
+- **Sender name / Sender address.** The address must be on the verified domain. Leave it blank to use `BREVO_FROM_EMAIL`.
+- **Reply-to address.** Where citizens' replies go. **It must be a mailbox that actually receives mail.** Until receiving ("Receiving through Brevo") is set up, addresses at the site's domain receive nothing, so use an address the office reads (e.g. its Gmail).
 - **Notification recipient.** Mr. Dipak's address, for new-complaint notifications and reminders. Required while either of those is on.
 - **Toggles:** "Notify the office about every new complaint", "Email citizens a receipt", and "Send reminders" (off by default).
 - **Reminder schedule.** Frequency, time, timezone, and weekday, day of month (29–31 fall back to a shorter month's last day), or interval and start date. The form previews the next send time.
@@ -248,7 +249,7 @@ In `/admin/emails/settings` (any dashboard administrator):
 
 Never use a real citizen's address for a test.
 
-1. **Locally, with no network:** run `npm test`. Brevo, Resend and Supabase are mocked; nothing is sent.
+1. **Locally, with no network:** run `npm test`. Brevo and Supabase are mocked; nothing is sent.
 2. **After deploying:**
    1. Go to Settings → **Send a test email to myself**. It only goes to the signed-in administrator's own login address (limit 5 an hour).
 3. **To test a citizen receipt:**
@@ -258,31 +259,31 @@ Never use a real citizen's address for a test.
    4. Restore the setting.
    5. Mark the test complaint resolved or delete it.
    6. Receipts are capped at 3 per address per day and 20 per hour site-wide, and the form at 5 complaints an hour per visitor (see Anti-abuse above).
-4. **To check bounce handling without a real recipient** (Resend only, while rolled back; Brevo's own test addresses weren't verified): send a New message to Resend's test addresses, `delivered@resend.dev`, `bounced@resend.dev` or `complained@resend.dev`. With the webhook connected, the row's status should change to delivered, bounced or complained.
-5. **To test the inbox,** once receiving is turned on: send a message from your own mailbox to an `@janatardipak.com` address.
+4. **Bounce handling:** Brevo's test addresses weren't verified here, so there is no safe bounce test. When a real bounce happens, the row's status should change to Bounced once the webhook is connected; compare it with Brevo's transactional logs.
+5. **To test the inbox,** once receiving is turned on: send a message from your own mailbox to the receiving address (e.g. `office@reply.janatardipak.com`).
 
 ## Inspecting delivery failures
 
 1. **Outbox and Sent** for your own messages; **Settings → System email history** for receipts, notifications and reminders.
    - Shows the last 50 messages; "Problems only" filters to failures.
-   - Each row shows its status, attempts and last error. Citizen addresses are masked.
-   - **Retry** re-queues a failed or skipped message. With Brevo, if the error says the outcome is unknown, check Brevo's transactional logs first: Brevo has no idempotency key, so a retry of a message it did take arrives twice. With Resend, the retry carries the same idempotency key, so it is not delivered twice within 24 hours.
+   - Each row shows its status, attempts and last error. Citizen addresses are masked. For messages the previous email provider accepted, the stored report is shown as "Reported by the previous email provider."
+   - **Retry** re-queues a failed or skipped message. If the error says the outcome is unknown, check Brevo's transactional logs first (for messages from before the switch, the previous email provider's own records): Brevo has no idempotency key, so a retry of a message that was in fact delivered arrives twice.
 
    | Status | Meaning |
    |---|---|
    | pending | Waiting to be sent or retried |
-   | sending | In progress; a stuck row is picked up again after 10 minutes |
-   | sent | Accepted by the provider (badge: "Accepted for delivery") |
+   | sending | In progress; if a send is interrupted, the row becomes failed after 10 minutes for a person to check |
+   | sent | Accepted by Brevo (badge: "Accepted for delivery"), not yet reported delivered |
    | delivered | The receiving server accepted it |
-   | delivery_delayed | The receiving server is deferring it (or Brevo saw a soft bounce); the provider keeps trying |
+   | delivery_delayed | The receiving server is deferring it (or Brevo saw a soft bounce); Brevo keeps trying |
    | bounced | Rejected by the receiving server |
    | complained | Marked as spam by the recipient |
-   | suppressed | The provider refused because the address bounced or complained before (Brevo: blocked) |
-   | failed | The provider refused, attempts or time ran out, or (Brevo) the outcome is unknown (see the error) |
-   | skipped | Deliberately not sent (e.g. receipt cap reached, no recipient set) |
+   | suppressed | Brevo blocked it because the address bounced or complained before |
+   | failed | Brevo refused it, attempts or time ran out, or the outcome is unknown (see the error) |
+   | skipped | Deliberately not sent (e.g. receipt cap reached, no recipient set, sending not configured) |
 
-2. **Provider dashboard.** Brevo: the transactional email logs (search by recipient) and the webhook settings. Resend, for messages it sent before the switch: Emails (search by recipient), Logs for rejected API calls, Webhooks for whether events reached the site.
-3. **Render logs.** Search for `[email-outbox]`, `[email-dispatch]`, `[complaint-emails]`, `[resend-webhook]`, `[email-inbound]`, `[emails/actions]` and `[submitComplaint]`. Log lines hold message IDs, statuses and error messages, not message content.
+2. **Brevo's dashboard.** The transactional email logs (search by recipient) and the webhook settings.
+3. **Render logs.** Search for `[email-outbox]`, `[email-dispatch]`, `[complaint-emails]`, `[brevo-inbound]`, `[emails/actions]`, `[otp]` and `[submitComplaint]`. Log lines hold message IDs, statuses, counts and masked error messages, not message content, addresses in full, tokens or login codes.
 4. **Supabase SQL**, for the scheduler: the queries at the end of the pg_cron snippet show job runs and HTTP responses. For messages:
 
    ```sql
@@ -301,13 +302,14 @@ Never use a real citizen's address for a test.
   - Received mail is deleted after 365 days.
   - Rows linked to a complaint are deleted with the complaint.
   - Retention only runs when the scheduler does.
-- **Privacy notice:** `/privacy` (last updated 18 October 2026) describes the email field, the receipt, Resend as a processor, and that email exchanged with the office is kept up to a year. **Mr. Dipak should approve the wording before go-live.** It still names Resend: wording that names Brevo is drafted (2026-12-21) but not applied, and needs his approval before the switch.
-- **Received HTML** is sanitised: scripts, forms, style blocks, tracking pixels and remote images are removed, and only http(s) and mailto links are kept. It is shown in a sandboxed frame; plain text is the default view. Attachments are listed (name, type, size) but not downloadable yet.
+- **Privacy notice:** `/privacy` describes the email field, the receipt, the email provider as a processor, and that email exchanged with the office is kept up to a year. Wording that names Brevo for sending and receiving is drafted (2026-12-21) and **needs Mr. Dipak's approval before it is published**. Brevo's own retention periods aren't stated, because they weren't verified.
+- **Received HTML** is sanitised: scripts, forms, style blocks, tracking pixels and remote images are removed, and only http(s) and mailto links are kept. It is shown in a sandboxed frame; plain text is the default view. Attachments are listed (name, type, size) but can't be downloaded.
 
 ## Rollback
 
-- Unset `BREVO_API_KEY` → sending goes back to Resend (keep `RESEND_API_KEY` set). See "Rollback to Resend" above.
-- Unset `CRON_SECRET`, `RESEND_WEBHOOK_SECRET` or `BREVO_WEBHOOK_TOKEN` → the matching route returns 404.
+- There is no fallback provider. Unsetting `BREVO_API_KEY` stops all sending, including login codes (administrators then can't sign in).
+- Unset `CRON_SECRET` or `BREVO_WEBHOOK_TOKEN` → the matching routes return 404.
+- Unset `BREVO_INBOUND_ENABLED` → received mail is acknowledged and dropped.
 - Untick the toggles in Settings → nothing new is queued.
 - The migration is additive. Leaving it in place after a code rollback is harmless, because the old code ignores the new tables and column.
 
@@ -317,9 +319,9 @@ Never use a real citizen's address for a test.
 - Receiving (the Inbox) is off; see "Receiving through Brevo" before turning it on.
 - Mail received through Brevo has no SPF/DKIM/DMARC results (shown as "Sender not verified"), and its attachments can't be opened from the site.
 - Replies sent through Brevo lose the `In-Reply-To`/`References` threading headers (Brevo accepts only custom headers); the "Re:" subject still groups them in most mail apps.
-- With Brevo, a send whose outcome is unknown has no Brevo message id, so its later delivery report can't be matched; an administrator checks Brevo's logs before Retry. (A custom `X-` header carrying the outbox id would allow matching; not built.)
-- Retry keeps a message's earlier provider id, so a late report from the earlier send can still update it.
-- Brevo's webhook is authenticated by a shared token only (Brevo signs nothing).
+- A send whose outcome is unknown has no Brevo message id, so its later delivery report can't be matched; an administrator checks Brevo's logs before Retry. (A custom `X-` header carrying the outbox id would allow matching; not built.)
+- Error text stored before the switch, on messages the previous email provider never accepted, is shown as it was written, and may name that provider. It is deleted by retention (90 days for system emails, 365 for correspondence).
+- Brevo's webhooks are authenticated by a shared token only (Brevo signs nothing).
 - An email skipped by an anti-abuse cap isn't sent later by itself; Retry in Settings → System email history sends it by hand.
 - Inbound attachments are metadata only.
 - Reminders list at most 50 complaints (the count shows the total).
