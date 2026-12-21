@@ -24,6 +24,7 @@ import SeoSnippetForm from "./SeoSnippetForm";
 import NotableWorksLimitControl from "./NotableWorksLimitControl";
 import WorksLabelsForm from "./WorksLabelsForm";
 import { planHomepageAnchors, siteDestinations, type LinkTargets } from "@/lib/site-links";
+import { heroContent } from "@/lib/hero-content";
 import { worksLabels } from "@/lib/works-labels";
 import SettingsTabs from "./SettingsTabs";
 import { SETTINGS_TABS, DEFAULT_SETTINGS_TAB, isSettingsTabId } from "@/lib/settings-nav";
@@ -223,7 +224,7 @@ export default async function SettingsPage({
     postsLabel: works.title,
   });
   const linkTargets: LinkTargets = {
-    destinations: siteDestinations(anchorPlan, works.title),
+    destinations: siteDestinations(anchorPlan, works.title, heroContent(s).headline),
     liveIds: [...anchorPlan.liveIds],
   };
 

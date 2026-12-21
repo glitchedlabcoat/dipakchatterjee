@@ -10,11 +10,12 @@
 //
 // The page title, heading and the label above it are admin-editable
 // (Settings -> Sections -> "Posts section & archive"; lib/works-labels.ts),
-// read through the same cached getSiteSettings() as the layout.
+// read through the same cached getSiteSettings() as the layout. The
+// heading doubles as the page's meta description. This is where the
+// homepage posts section's "Read More" goes.
 
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowLeft } from "lucide-react";
 import { getPostsListOrEmpty } from "@/lib/queries/posts";
 import { getSiteSettings } from "@/lib/queries/settings";
 import { worksLabels } from "@/lib/works-labels";
@@ -22,8 +23,10 @@ import { ARCHIVE_PAGE_SIZE, parseArchivePage, toPostsPage } from "@/lib/post-car
 import NotableWorksArchive from "@/components/posts/NotableWorksArchive";
 
 export async function generateMetadata(): Promise<Metadata> {
+  const labels = worksLabels(await getSiteSettings());
   return {
-    title: worksLabels(await getSiteSettings()).title,
+    title: labels.title,
+    description: labels.heading,
     alternates: { canonical: "/notable-works" },
   };
 }
@@ -50,7 +53,6 @@ export default async function NotableWorksPage({
           href="/"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--theme-primary)] hover:opacity-80 mb-8"
         >
-          <ArrowLeft className="w-4 h-4" />
           Back to Home
         </Link>
 

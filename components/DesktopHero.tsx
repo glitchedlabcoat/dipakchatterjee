@@ -1,22 +1,22 @@
 // components/DesktopHero.tsx
 //
-// Client wrapper for the desktop (md+) hero's text/photo pair. Needs to
-// be a client component (not the server-rendered app/(site)/page.tsx
-// directly) because it holds the "is the bio expanded" state that both
-// ExpandableBio and the adjacent portrait react to: clicking Read More
-// grows the portrait's aspect ratio in sync with the text expanding,
-// and Read Less shrinks it back.
+// The desktop (md+) hero's text/photo pair. Until 2026-12-21 this held
+// "is the bio expanded" state so the portrait could grow with the bio's
+// in-place Read More; the bio's "Read More" is now a link to /about (see
+// components/HeroBio.tsx), so the portrait keeps its resting 4:5 shape and
+// this no longer needs to be a client component.
 
-"use client";
-
-import { useState } from "react";
-import ExpandableBio from "@/components/ExpandableBio";
+import HeroBio from "@/components/HeroBio";
 import CtaButtonGroup from "@/components/CtaButtonGroup";
+import { HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import type { CtaButton } from "@/types/domain";
+
+const HEADING_ID = "hero-heading";
 
 export default function DesktopHero({
   headline,
   body,
+  readMoreHref,
   ctas,
   themePrimary,
   heroImageUrl,
@@ -25,6 +25,8 @@ export default function DesktopHero({
 }: {
   headline: string;
   body: string;
+  /** The bio's "Read More" link: the page with the full bio. */
+  readMoreHref: string;
   ctas: CtaButton[];
   themePrimary: string;
   heroImageUrl?: string | null;
@@ -32,7 +34,6 @@ export default function DesktopHero({
   badgeSubtitle: string;
   badgeTitle: string;
 }) {
-  const [bioExpanded, setBioExpanded] = useState(false);
   const hasBadge = Boolean(badgeSubtitle || badgeTitle);
 
   return (
@@ -43,15 +44,16 @@ export default function DesktopHero({
     // which column ends up taller.
     <div className="max-w-7xl mx-auto px-5 md:px-8 pt-12 md:pt-20 pb-14 md:pb-24 grid md:grid-cols-[1fr_1.35fr] gap-12 md:gap-10 items-start">
       <div>
-        <h1 className="font-display text-4xl sm:text-5xl md:text-[3.4rem] leading-[1.08] text-navy-900">
+        <h1 id={HEADING_ID} className="font-display text-4xl sm:text-5xl md:text-[3.4rem] leading-[1.08] text-navy-900">
           {headline}
         </h1>
 
-        <ExpandableBio
+        <HeroBio
           text={body}
+          href={readMoreHref}
+          describedBy={HEADING_ID}
           className="mt-6 max-w-xl"
           textClassName="text-ink-600 text-base md:text-lg leading-relaxed"
-          onExpandedChange={setBioExpanded}
         />
 
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -61,18 +63,10 @@ export default function DesktopHero({
 
       <div className="relative w-full max-w-xl mx-auto md:max-w-none">
         <div className="absolute -inset-3 border border-[var(--theme-primary)]/60 rounded-lg hidden sm:block" />
-        <div
-          className={`relative w-full rounded-lg shadow-[0_18px_40px_-16px_rgba(21,31,51,0.35)] bg-navy-800 overflow-hidden flex items-center justify-center transition-[aspect-ratio] duration-300 ease-in-out ${
-            bioExpanded ? "aspect-[3/4]" : "aspect-[4/5]"
-          }`}
-        >
+        <div className="relative w-full rounded-lg shadow-[0_18px_40px_-16px_rgba(21,31,51,0.35)] bg-navy-800 overflow-hidden flex items-center justify-center aspect-[4/5]">
           {heroImageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={heroImageUrl}
-              alt="Portrait of Dipak Chatterjee"
-              className="w-full h-full object-cover object-top"
-            />
+            <img src={heroImageUrl} alt={HERO_PORTRAIT_ALT} className="w-full h-full object-cover object-top" />
           ) : (
             <span className="font-display text-6xl text-paper-100/30">DC</span>
           )}

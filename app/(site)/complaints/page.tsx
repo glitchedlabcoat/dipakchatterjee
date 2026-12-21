@@ -1,7 +1,6 @@
 // app/(site)/complaints/page.tsx
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowLeft } from "lucide-react";
 import ComplaintForm from "@/components/complaints/ComplaintForm";
 import { getSiteSettings } from "@/lib/queries/settings";
 import type { SiteSettings } from "@/types/domain";
@@ -31,8 +30,7 @@ export default async function ComplaintsPage() {
             href="/"
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-600 hover:text-navy-900 mb-8"
           >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
+              Back to Home
           </Link>
 
           <p className="text-[var(--theme-primary)] font-semibold text-sm mb-3">Citizen Support</p>

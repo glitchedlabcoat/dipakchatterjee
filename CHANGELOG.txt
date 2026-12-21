@@ -8,6 +8,60 @@ rewritten.
 
 --------------------
 
+[v1.23.0] - 2026-12-21
+
+About Dipak and Notable People get pages of their own, /about and
+/notable-people, next to Record of Service at /notable-works. On the
+homepage, the hero bio, the Notable People gallery and the posts
+section each end in a "Read More" link to their page. The public
+site's links no longer carry arrows.
+
+* Added: /about (About Dipak). The hero headline is the only h1,
+  followed by the full bio, the portrait and the badge, all from
+  Settings -> Hero & Bio through the hero's own code
+  (lib/hero-content.ts). Title "{headline} - Janatar Dipak"; the
+  description is the bio's first 160 characters; self-canonical. The
+  page always exists.
+* Added: /notable-people (Notable People). The gallery title is the
+  h1, then its subtitle, then every slide with photo, name (h2) and
+  role. The description is built from the slides' names and roles.
+  It shows the first published gallery in page order (the one that
+  holds #public-life), and is a 404 while none is published.
+* Added: homepage "Read More" links, with exactly that text and no
+  arrow. The hero bio links to /about, the Notable People gallery to
+  /notable-people, and the posts section to /notable-works (replacing
+  "View All Works"). The section links name their heading via
+  aria-describedby.
+* Added: the sitemap lists /about, and /notable-people while its
+  gallery is published. The admin link picker offers both pages.
+* Changed: the hero's expand button (Read More / Read Less) is now
+  the /about link (ExpandableBio -> HeroBio). The bio stays clipped
+  to five lines with the fade, and the link is in the server HTML.
+  The desktop portrait no longer grows; DesktopHero is now a server
+  component.
+* Changed: arrows removed from the public site's links: after Read
+  More (post cards, the archive, phases), on View All Works, on Back
+  to Home (5 pages), on the 404 page, and the hero chevrons. The
+  slideshow previous/next buttons keep theirs, and the admin's arrows
+  are unchanged.
+* Changed: links to /notable-people (in any form) show only while its
+  gallery is published, the same rule as for /#public-life.
+  /notable-works now takes its description from the section heading.
+  The sitemap is generated per request, so next build doesn't query
+  the database.
+* Security: no change to authentication, the proxy.ts gate, RLS,
+  CSP, rate limits or the database, and no migration. npm test
+  passes 157 (13 new), and next build passes. The built site was
+  checked against a stand-in Supabase (never production) in two
+  states: today's content, and no gallery with the posts feed hidden.
+  In the second, /notable-people was a 404, nothing linked to it,
+  and the sitemap left it out. Not checked: the signed-in admin
+  screens (compiler only). No field marks the Notable People gallery;
+  a marker would need a migration. next 16.4.2 still carries the
+  advisory noted in v1.21.0.
+
+--------------------
+
 [v1.22.0] - 2026-12-21
 
 Menu, header, footer and hero links now follow the homepage: a link

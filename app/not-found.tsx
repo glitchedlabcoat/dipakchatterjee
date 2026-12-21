@@ -40,7 +40,7 @@ export default async function NotFound() {
           href="/"
           className="mt-8 inline-flex items-center gap-1.5 text-sm font-semibold text-ink-600 hover:text-navy-900"
         >
-          ← Back to the homepage
+          Back to the homepage
         </Link>
       </div>
     </main>

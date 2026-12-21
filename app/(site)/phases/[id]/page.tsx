@@ -13,7 +13,6 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
-import { ArrowLeft } from "lucide-react";
 import { createPublicClient } from "@/utils/supabase/public";
 import { PUBLIC_CACHE_TAG, PUBLIC_REVALIDATE_SECONDS, createTrackedCache } from "@/lib/cache";
 import type { Phase, PhasePhoto } from "@/types/domain";
@@ -68,7 +67,6 @@ export default async function PhasePage({ params }: { params: Promise<{ id: stri
           href="/"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--theme-primary)] hover:opacity-80 mb-8"
         >
-          <ArrowLeft className="w-4 h-4" />
           Back to Home
         </Link>
 

@@ -10,7 +10,11 @@
 // type never share an id: the first gallery on the page keeps
 // "public-life" (what existing "/#public-life" links point at), later
 // ones get "feature-<id>".
+//
+// The gallery holding #public-life also gets a "Read More" link to its own
+// page (/notable-people); the caller passes readMoreHref only for that one.
 
+import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import MediaPlayer from "@/components/MediaPlayer";
@@ -35,7 +39,7 @@ const statComponents: Components = {
   strong: ({ children }) => <span className="block">{children}</span>,
 };
 
-type SectionProps = { feature: FeatureWithMedia; anchorId: string | undefined };
+type SectionProps = { feature: FeatureWithMedia; anchorId: string | undefined; readMoreHref?: string };
 
 function MediaGrid({ media, dark }: { media: FeatureWithMedia["feature_media"]; dark?: boolean }) {
   if (media.length === 0) return null;
@@ -80,7 +84,8 @@ function AboutFeature({ feature, anchorId }: SectionProps) {
   );
 }
 
-function PublicLifeFeature({ feature, anchorId }: SectionProps) {
+function PublicLifeFeature({ feature, anchorId, readMoreHref }: SectionProps) {
+  const headingId = readMoreHref && anchorId ? `${anchorId}-heading` : undefined;
   return (
     <section
       id={anchorId}
@@ -88,7 +93,7 @@ function PublicLifeFeature({ feature, anchorId }: SectionProps) {
     >
       <div className="max-w-6xl mx-auto px-5 md:px-8">
         <div className="max-w-2xl mb-10">
-          <h2 className="font-display text-3xl md:text-4xl text-navy-900 leading-tight">
+          <h2 id={headingId} className="font-display text-3xl md:text-4xl text-navy-900 leading-tight">
             {feature.title}
           </h2>
           {feature.subtitle && (
@@ -98,6 +103,15 @@ function PublicLifeFeature({ feature, anchorId }: SectionProps) {
             <div className="mt-4 text-ink-600 leading-relaxed">
               <ReactMarkdown components={proseComponents}>{feature.body_markdown}</ReactMarkdown>
             </div>
+          )}
+          {readMoreHref && (
+            <Link
+              href={readMoreHref}
+              aria-describedby={headingId}
+              className="mt-4 inline-flex items-center text-sm font-semibold text-[var(--theme-primary)] hover:underline"
+            >
+              Read More
+            </Link>
           )}
         </div>
 
@@ -157,12 +171,12 @@ function CustomFeature({ feature, anchorId }: SectionProps) {
   );
 }
 
-export default function FeatureSection({ feature, anchorId }: SectionProps) {
+export default function FeatureSection({ feature, anchorId, readMoreHref }: SectionProps) {
   switch (feature.type) {
     case "about":
       return <AboutFeature feature={feature} anchorId={anchorId} />;
     case "public_life_gallery":
-      return <PublicLifeFeature feature={feature} anchorId={anchorId} />;
+      return <PublicLifeFeature feature={feature} anchorId={anchorId} readMoreHref={readMoreHref} />;
     case "stats":
       return <StatsFeature feature={feature} anchorId={anchorId} />;
     case "custom_section":

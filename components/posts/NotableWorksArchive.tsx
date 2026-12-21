@@ -43,7 +43,7 @@ function PostCard({ post }: { post: PostCardData }) {
           href={`/posts/${post.id}`}
           className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--theme-primary)] hover:underline"
         >
-          Read More <span aria-hidden="true">&rarr;</span>
+          Read More
         </Link>
       </div>
     </article>

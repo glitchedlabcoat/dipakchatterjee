@@ -6,9 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const {
+  ABOUT_PATH,
   FALLBACK_NAV_LINKS,
   homepageFragment,
   isLiveHref,
+  NOTABLE_PEOPLE_PATH,
   normalizeSiteHref,
   planHomepageAnchors,
   publicLinks,
@@ -176,4 +178,50 @@ test("siteDestinations lists homepage sections and the fixed public pages for th
   assert.ok(d.some((x) => x.href === "/complaints"));
   assert.ok(d.some((x) => x.href === "/privacy"));
   assert.equal(new Set(d.map((x) => x.href)).size, d.length, "no duplicate destinations");
+});
+
+// Dedicated pages (2026-12-21, part 2): /about always exists (the hero
+// has no hide switch); /notable-people exists only while its gallery is
+// on the homepage, so every link to it follows the gallery's visibility.
+
+test("the first gallery on the page is the Notable People section", () => {
+  assert.equal(plan({ features: [gallery("g1", 0), gallery("g2", 1)] }).notablePeopleFeatureId, "g1");
+  assert.equal(
+    plan({ features: [gallery("g1", 1), gallery("g2", 0)] }).notablePeopleFeatureId,
+    "g2",
+    "follows page order, like #public-life"
+  );
+  assert.equal(plan().notablePeopleFeatureId, null, "no published gallery, no Notable People page");
+  assert.equal(
+    plan({ features: [{ id: "a", type: "about", title: "About", display_order: 0 }] }).notablePeopleFeatureId,
+    null
+  );
+});
+
+test("a link to /notable-people shows only while its gallery is on the homepage", () => {
+  const withGallery = new Set(["main", "about", "public-life"]);
+  const withoutGallery = new Set(["main", "about"]);
+  for (const url of [
+    "/notable-people",
+    "/notable-people/",
+    "/notable-people?ref=nav",
+    "https://janatardipak.com/notable-people",
+  ]) {
+    assert.equal(isLiveHref(url, withGallery), true, url);
+    assert.equal(isLiveHref(url, withoutGallery), false, url);
+  }
+  assert.equal(isLiveHref("/about", withoutGallery), true, "the About page always exists");
+  assert.equal(isLiveHref("/notable-works", withoutGallery), true);
+  assert.equal(isLiveHref("https://example.com/notable-people", withoutGallery), true, "another site's page");
+});
+
+test("siteDestinations offers the About page, and the Notable People page while it exists", () => {
+  const withGallery = siteDestinations(plan({ features: [gallery("g1", 0, "Notable People")] }), "Record of Service", "About Dipak");
+  assert.ok(withGallery.some((x) => x.href === ABOUT_PATH && x.label.includes("About Dipak")));
+  assert.ok(withGallery.some((x) => x.href === NOTABLE_PEOPLE_PATH && x.label.includes("Notable People")));
+  assert.equal(new Set(withGallery.map((x) => x.href)).size, withGallery.length, "no duplicate destinations");
+
+  const withoutGallery = siteDestinations(plan(), "Record of Service", "About Dipak");
+  assert.ok(withoutGallery.some((x) => x.href === ABOUT_PATH));
+  assert.ok(!withoutGallery.some((x) => x.href === NOTABLE_PEOPLE_PATH));
 });

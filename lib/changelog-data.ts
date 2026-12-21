@@ -48,6 +48,91 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.23.0",
+    date: "2026-12-21",
+    title: "Pages of their own for About Dipak and Notable People, and \"Read More\" links",
+    simple: {
+      summary: [
+        "About Dipak and Notable People now each have a page of their own. janatardipak.com/about shows the full bio with the photo, and janatardipak.com/notable-people shows everyone in the Notable People gallery with their photo, name and role. Record of Service keeps its page at janatardipak.com/notable-works.",
+        "On the homepage, the bio, the Notable People gallery and the posts section each end in a \"Read More\" link to their page. The bio's \"Read More\" used to open the rest of the text in place; it now opens the About page instead. \"View All Works\" now reads \"Read More\" too.",
+        "The arrows after links (→, ←, the small arrow icons and the bio's ⌄) are gone from the public website. The arrows on photo slideshows stay, because there the arrow is the button. The dashboard's own arrows haven't changed.",
+        "Both new pages are filled in from what's already in the dashboard: the About page from Settings → Hero & Bio, and the Notable People page from the first Image Gallery on the homepage. If no gallery is published, the Notable People page and every link to it disappear, just as links to other hidden sections already do.",
+      ],
+      tutorial: [
+        "Settings → Header → Navigation Links: point \"About Dipak\" at \"Page: About Dipak (full bio)\", and \"Notable People\" at \"Page: Notable People (full gallery)\". \"Record of Service\" should point at \"Page: Record of Service (full archive)\".",
+        "Settings → General → Footer builder → Quick Links: make the same changes.",
+        "Keep the Notable People gallery above any other Image Gallery on the homepage. The Notable People page always shows the first one.",
+        "In Google Search Console, use URL Inspection on janatardipak.com/about and janatardipak.com/notable-people, and press Request indexing. Google decides by itself whether to show these pages as links under the site's search result.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "About Dipak and Notable People existed only as homepage sections (the hero and the first Image Gallery), so neither had a URL, title or description of its own for visitors or search engines; Record of Service already had /notable-works. The hero's Read More only expanded the bio in place, the homepage sections didn't link to a page of their own, and link text carried decorative arrows (→, ←, icons, chevrons).",
+      changes: [
+        {
+          type: "added",
+          text: "/about: the hero headline as the single h1, the bio split into paragraphs on blank lines, and the portrait (4:5) with the badge as its figcaption. The hero's CTA buttons are left out because they are navigation, not profile content. heroContent() in lib/hero-content.ts is shared with the homepage hero, and the fallback headline and bio moved there unchanged. generateMetadata: title = headline, description = textSnippet(bio, 160), canonical /about.",
+          files: [
+            "app/(site)/about/page.tsx (new)",
+            "lib/hero-content.ts (new)",
+            "lib/page-descriptions.ts (new)",
+            "tests/unit/hero-content.test.ts (new)",
+            "tests/unit/page-descriptions.test.ts (new)",
+          ],
+        },
+        {
+          type: "added",
+          text: "/notable-people: getNotablePeopleSection() returns the feature to which the anchor plan gave \"public-life\" (plan.notablePeopleFeatureId: the first published gallery in page order), otherwise notFound(). The page renders the gallery title as the h1, then the subtitle and body, then the slides as <ul> items with an img (alt = title or caption, lazy) or video, an h2 name and the caption. The description comes from notablePeopleDescription() (the slides' \"name, role\" pairs, at most 160 chars); canonical /notable-people.",
+          files: [
+            "app/(site)/notable-people/page.tsx (new)",
+            "lib/queries/homepage.ts",
+            "lib/site-links.ts",
+            "tests/unit/site-links.test.ts",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Homepage Read More links. ExpandableBio becomes HeroBio, a client component only for the clamp measurement: its Read More is a next/link to /about, always rendered, with aria-describedby pointing at the hero h1. DesktopHero becomes a server component with a fixed 4:5 portrait. FeatureSection takes readMoreHref for the gallery that holds notablePeopleFeatureId and renders Read More under the heading, with aria-describedby pointing at its h2. PostsFeed's \"View All Works →\" becomes Read More → /notable-works (aria-describedby works-heading).",
+          files: [
+            "components/HeroBio.tsx (renamed from components/ExpandableBio.tsx)",
+            "components/DesktopHero.tsx",
+            "app/(site)/page.tsx",
+            "components/features/FeatureSection.tsx",
+            "components/posts/PostsFeed.tsx",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Arrows removed from public links: \" →\" after Read More (PostsFeed, NotableWorksArchive, PhaseEntry), the ArrowLeft icons on Back to Home (notable-works, complaints, privacy, posts/[id], phases/[id]), \"←\" on not-found, and the hero chevrons. The slideshow prev/next buttons (aria-labelled) and the admin's arrows are unchanged.",
+          files: [
+            "components/posts/NotableWorksArchive.tsx",
+            "components/phases/PhaseEntry.tsx",
+            "app/(site)/notable-works/page.tsx",
+            "app/(site)/complaints/page.tsx",
+            "app/(site)/privacy/page.tsx",
+            "app/(site)/posts/[id]/page.tsx",
+            "app/(site)/phases/[id]/page.tsx",
+            "app/not-found.tsx",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Link liveness. isLiveHref() treats a same-origin /notable-people (relative, full URL or trailing slash) as live only while \"public-life\" is rendered (PAGE_NEEDS_SECTION); /about and /notable-works are always live. siteDestinations() adds \"Page: {headline} (full bio)\" and, while the gallery is published, \"Page: {gallery title} (full gallery)\". The /notable-works description is the works heading. app/sitemap.ts is force-dynamic: /about always, /notable-people only with notablePeopleFeatureId.",
+          files: [
+            "lib/site-links.ts",
+            "app/admin/(protected)/settings/page.tsx",
+            "app/(site)/notable-works/page.tsx",
+            "app/sitemap.ts",
+          ],
+        },
+        {
+          type: "security",
+          text: "No change to authentication, the proxy.ts admin gate, RLS, CSP, rate limits or the database, and no migration. Tests: npm test 157 (13 new, written first and watched fail). next build passes. The built site was checked against a stand-in Supabase (never production) with the live hero and gallery's public content. Scenario A: every page 200 with its own title, one h1, a self-canonical and a description; Read More goes to /about (mobile and desktop), /notable-people and /notable-works; no arrows except the slideshow buttons. Scenario B (no gallery, posts feed hidden): /notable-people is a 404, has no link to it in the HTML or RSC payload, and is absent from the sitemap. Not checked: the signed-in admin screens (compiler only). Known limit: no field marks the Notable People gallery (position rule), and a marker needs a migration. next 16.4.2 still carries the advisory noted in v1.21.0.",
+        },
+      ],
+    },
+  },
+  {
     version: "v1.22.0",
     date: "2026-12-21",
     title: "Menu links that follow the homepage, and an editable Record of Service heading",

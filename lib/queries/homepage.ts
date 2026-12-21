@@ -68,3 +68,19 @@ export const getHomepageAnchorPlan = cache(async () => {
     postsLabel: worksLabels(settings).title,
   });
 });
+
+/**
+ * The gallery shown at /notable-people: the published gallery that holds
+ * #public-life on the homepage (the first one in page order), read from
+ * the same cached rows the homepage renders. null when no gallery is
+ * published, which makes /notable-people a 404 and drops every link to it.
+ *
+ * Known limit: the data model has no field that marks a gallery as
+ * "Notable People", so this follows page order, like #public-life. An
+ * admin who moves another gallery above it moves the page with it.
+ */
+export const getNotablePeopleSection = cache(async (): Promise<FeatureWithMedia | null> => {
+  const [{ features }, plan] = await Promise.all([getHomepageSections(), getHomepageAnchorPlan()]);
+  if (!plan.notablePeopleFeatureId) return null;
+  return ((features as FeatureWithMedia[] | null) ?? []).find((f) => f.id === plan.notablePeopleFeatureId) ?? null;
+});

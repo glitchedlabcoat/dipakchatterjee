@@ -5,6 +5,96 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.23.0] - 2026-12-21
+
+About Dipak and Notable People get pages of their own, `/about` and `/notable-people`, next to Record of Service at `/notable-works`. On the homepage, the hero bio, the Notable People gallery and the posts section each end in a "Read More" link to their page. The public site's links no longer carry arrows.
+
+### Added
+
+- **`/about` (About Dipak):**
+  - **Content:** the hero headline as the only `<h1>`, the full bio, the portrait and the badge.
+  - **Source:** Settings → Hero & Bio, read through the same code as the homepage hero (`lib/hero-content.ts`).
+  - **Metadata:** title "{headline} - Janatar Dipak", a description cut at a word from the first 160 characters of the bio, and a self-canonical.
+  - **Availability:** the hero has no hide switch, so the page always exists.
+- **`/notable-people` (Notable People):**
+  - **Content:** the gallery title as the `<h1>`, its subtitle, and every slide as a list item with photo, name (`<h2>`) and role.
+  - **Metadata:** the title comes from the gallery, the description is built from the slides' names and roles (`lib/page-descriptions.ts`), and the page is its own canonical.
+  - **Which gallery:** the first published gallery in page order, the one that holds `#public-life`.
+  - **Availability:** a 404 while no gallery is published.
+- **"Read More" links on the homepage**, with exactly that text and no arrow:
+  - The hero bio links to `/about`.
+  - The Notable People gallery links to `/notable-people`.
+  - The posts section links to `/notable-works`, replacing "View All Works →".
+  - The gallery and posts links name their section heading through `aria-describedby`.
+- **Sitemap:** `/about` always, and `/notable-people` while its gallery is published.
+- **Admin link picker:** "Page: {headline} (full bio)" and, while the gallery is published, "Page: {gallery title} (full gallery)".
+
+### Changed
+
+- **Hero:** the "Read More ⌄ / Read Less" expand button is now the `/about` link (`components/ExpandableBio.tsx` → `components/HeroBio.tsx`).
+  - The bio stays clipped to five lines with the fade, and the link is in the server HTML.
+  - The desktop portrait no longer grows, and `DesktopHero` is now a server component.
+- **Arrows removed from the public site:**
+  - "→" after every "Read More": homepage and archive post cards, and phases.
+  - "View All Works →".
+  - The arrow icon on "Back to Home" on `/notable-works`, `/complaints`, `/privacy`, and the post and phase pages.
+  - "←" on the 404 page.
+  - The hero's chevrons.
+- **Arrows kept:** the slideshow previous/next buttons keep theirs, because the arrow is the button. The admin panel's arrows are unchanged.
+- **Links to `/notable-people`:** a menu, footer or hero-button link to it, whether relative, a full URL or with a trailing slash, is shown only while its gallery is published. This is the same rule as for `/#public-life`, and the admin flags such a link while it's hidden.
+- **`/notable-works`:** its description is now the admin-set section heading.
+- **Sitemap generation:** `app/sitemap.ts` is generated per request (`dynamic = 'force-dynamic'`) from the cached homepage data, so `next build` doesn't query the database.
+
+### Security
+
+- No change to authentication, the `proxy.ts` admin gate, RLS, CSP, rate limits or the database, and no migration.
+- **Tests:** `npm test` passes 157 (13 new). `next build` passes.
+- **Built site:** served against a stand-in Supabase (never production) with the live hero and gallery's public content, and checked in two states:
+  - **Today's content:**
+    - Every page has its own title, one `<h1>`, a self-canonical and a description.
+    - The homepage "Read More" links go to `/about`, `/notable-people` and `/notable-works`.
+    - No arrows anywhere except the slideshow buttons.
+  - **No published gallery, posts feed hidden:** `/notable-people` is a 404, nothing links to it (HTML or page data), and the sitemap leaves it out.
+- **Not checked:** the signed-in admin screens, which are compiler-checked only.
+- **Known limit:** no field marks a gallery as "Notable People", so the page follows page order. A marker field would need a migration.
+- `next` 16.4.2 still carries the advisory noted in v1.21.0.
+
+### Files Changed
+
+- **New pages and libraries:**
+  - `app/(site)/about/page.tsx`
+  - `app/(site)/notable-people/page.tsx`
+  - `lib/hero-content.ts`
+  - `lib/page-descriptions.ts`
+- **Components:**
+  - `components/HeroBio.tsx` (renamed from `components/ExpandableBio.tsx`)
+  - `components/DesktopHero.tsx`
+  - `components/features/FeatureSection.tsx`
+  - `components/posts/PostsFeed.tsx`
+  - `components/posts/NotableWorksArchive.tsx`
+  - `components/phases/PhaseEntry.tsx`
+- **Routes:**
+  - `app/(site)/page.tsx`
+  - `app/(site)/notable-works/page.tsx`
+  - `app/(site)/complaints/page.tsx`
+  - `app/(site)/privacy/page.tsx`
+  - `app/(site)/posts/[id]/page.tsx`
+  - `app/(site)/phases/[id]/page.tsx`
+  - `app/not-found.tsx`
+  - `app/sitemap.ts`
+- **Shared code and admin:**
+  - `lib/site-links.ts`
+  - `lib/queries/homepage.ts`
+  - `app/admin/(protected)/settings/page.tsx`
+  - `lib/changelog-data.ts`
+- **Tests:**
+  - `tests/unit/hero-content.test.ts` (new)
+  - `tests/unit/page-descriptions.test.ts` (new)
+  - `tests/unit/site-links.test.ts`
+  - `tests/unit/reports.test.ts`
+- **Reports:** `reports/2026-12-21-06` to `-10`, and `reports/README.md`.
+- `CHANGELOG.md`, `CHANGELOG.txt`
+
 ## [v1.22.0] - 2026-12-21
 
 Menu, header, footer and hero links now follow the homepage: a link to a section that isn't showing is left out of the page. "About" lands on the hero, and the posts section's name and heading ("Record of Service") are editable. Three reports on the Changelogs tab cover the investigation, the changes and the admin steps.

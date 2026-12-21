@@ -31,6 +31,16 @@ const POSTS_FEED_ID = "works";
 const MAIN_ID = "main"; // <main id="main">, the skip-link target
 const FOOTER_ID = "contact"; // <footer id="contact">, on every page
 
+// The dedicated pages behind the homepage sections. /about shows the hero
+// (always on the homepage, so always live); /notable-people shows the
+// gallery that holds #public-life, so it exists only while that gallery
+// is published, and links to it follow the gallery's visibility exactly
+// like "/#public-life" links do.
+export const ABOUT_PATH = "/about";
+export const NOTABLE_PEOPLE_PATH = "/notable-people";
+export const ARCHIVE_PATH = "/notable-works";
+const PAGE_NEEDS_SECTION: Record<string, string> = { [NOTABLE_PEOPLE_PATH]: FIRST_GALLERY_ID };
+
 export type HomepageAnchor = { id: string; label: string };
 
 export type HomepageAnchorPlan = {
@@ -44,6 +54,8 @@ export type HomepageAnchorPlan = {
   anchors: HomepageAnchor[];
   /** Every id a "/#..." link may target right now. */
   liveIds: Set<string>;
+  /** The gallery shown at /notable-people (the one holding #public-life), or null when none is published. */
+  notablePeopleFeatureId: string | null;
 };
 
 /**
@@ -66,6 +78,7 @@ export function planHomepageAnchors(input: {
   const featureAnchorIds = new Map<string, string>();
   const sectionAnchors: HomepageAnchor[] = [];
   const claimed = new Set<string>();
+  let notablePeopleFeatureId: string | null = null;
 
   // Fixed ids ("about", "public-life") go to the first section of their
   // type in page order; any later one gets its own feature-<id>, so two
@@ -92,6 +105,7 @@ export function planHomepageAnchors(input: {
         feature.type === "about" ? HERO_OR_ABOUT_ID : feature.type === "public_life_gallery" ? FIRST_GALLERY_ID : null;
       const id = claim(preferred, `feature-${feature.id}`);
       featureAnchorIds.set(feature.id, id);
+      if (id === FIRST_GALLERY_ID) notablePeopleFeatureId = feature.id;
       sectionAnchors.push({ id, label: feature.title?.trim() || FEATURE_TYPE_LABELS[feature.type] });
       continue;
     }
@@ -117,6 +131,7 @@ export function planHomepageAnchors(input: {
     featureAnchorIds,
     anchors,
     liveIds: new Set([MAIN_ID, ...anchors.map((a) => a.id)]),
+    notablePeopleFeatureId,
   };
 }
 
@@ -146,12 +161,29 @@ export function homepageFragment(url: string): string | null {
   return decodeURIComponent(parsed.hash.slice(1));
 }
 
-/** False for an empty link, or a homepage-section link whose section isn't on the page now. */
+/** "/notable-people" for any link to that page of this site (trailing slash, query and full URL included), else null. */
+function sitePath(url: string): string | null {
+  try {
+    const parsed = new URL(normalizeSiteHref(url), SITE_URL);
+    if (parsed.origin !== SITE_ORIGIN) return null;
+    return parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * False for an empty link, a homepage-section link whose section isn't on
+ * the page now, or a link to a dedicated page whose section isn't either
+ * (see PAGE_NEEDS_SECTION).
+ */
 export function isLiveHref(url: string, liveIds: ReadonlySet<string>): boolean {
   if (url.trim() === "") return false;
   const fragment = homepageFragment(url);
-  if (fragment === null) return true;
-  return fragment !== "" && liveIds.has(fragment);
+  if (fragment !== null) return fragment !== "" && liveIds.has(fragment);
+  const path = sitePath(url);
+  const neededSection = path ? PAGE_NEEDS_SECTION[path] : undefined;
+  return neededSection === undefined || liveIds.has(neededSection);
 }
 
 /** The rows a visitor should see: visible (where the row has a toggle) and live, urls normalized. */
@@ -192,11 +224,14 @@ export type LinkDestination = { label: string; href: string };
 export type LinkTargets = { destinations: LinkDestination[]; liveIds: string[] };
 
 /** Every place a link can usefully point, for the admin's URL picker. */
-export function siteDestinations(plan: HomepageAnchorPlan, postsLabel: string): LinkDestination[] {
+export function siteDestinations(plan: HomepageAnchorPlan, postsLabel: string, aboutLabel = "About"): LinkDestination[] {
+  const gallery = plan.notablePeopleFeatureId ? plan.anchors.find((a) => a.id === FIRST_GALLERY_ID) : undefined;
   return [
     { label: "Homepage (top)", href: "/" },
     ...plan.anchors.map((a) => ({ label: `Homepage section: ${a.label}`, href: `/#${a.id}` })),
-    { label: `Page: ${postsLabel} (full archive)`, href: "/notable-works" },
+    { label: `Page: ${aboutLabel} (full bio)`, href: ABOUT_PATH },
+    ...(gallery ? [{ label: `Page: ${gallery.label} (full gallery)`, href: NOTABLE_PEOPLE_PATH }] : []),
+    { label: `Page: ${postsLabel} (full archive)`, href: ARCHIVE_PATH },
     { label: "Page: Submit a Complaint", href: "/complaints" },
     { label: "Page: Privacy & Copyright", href: "/privacy" },
   ];

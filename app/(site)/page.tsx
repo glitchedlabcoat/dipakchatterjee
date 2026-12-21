@@ -13,8 +13,14 @@
 // (heading overlaid on the image, body copy/CTAs live below it in
 // normal flow so nothing overlaps or blocks taps) and a `hidden
 // md:block` desktop version (components/DesktopHero.tsx) with the
-// side-by-side layout, plus client state so the portrait resizes in
-// sync with the bio's Read More/Read Less.
+// side-by-side layout. Both show the bio clipped to five lines with a
+// "Read More" link to /about, where the full bio is (components/HeroBio.tsx).
+//
+// "Read More" links: the hero's goes to /about, the Notable People
+// gallery's to /notable-people (only that gallery, and only while it's
+// published: see lib/site-links.ts's notablePeopleFeatureId), and the posts
+// section's to the /notable-works archive. The headline and bio come from
+// lib/hero-content.ts, the same source the /about page uses.
 //
 // "Submit a complaint" only ever appears once per viewport — in the
 // header nav (and its mobile drawer) — so it isn't duplicated beside the
@@ -36,7 +42,8 @@
 import type { Metadata } from "next";
 import { getSiteSettings } from "@/lib/queries/settings";
 import { getHomepageAnchorPlan, getHomepageSections } from "@/lib/queries/homepage";
-import { publicLinks } from "@/lib/site-links";
+import { ABOUT_PATH, NOTABLE_PEOPLE_PATH, publicLinks } from "@/lib/site-links";
+import { heroContent, HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import { worksLabels } from "@/lib/works-labels";
 import { getPostsListOrEmpty } from "@/lib/queries/posts";
 import type { CtaButton, FeatureWithMedia, Organization, Phase, SiteSettings } from "@/types/domain";
@@ -46,13 +53,9 @@ import PhaseEntry from "@/components/phases/PhaseEntry";
 import OrganizationsSection from "@/components/OrganizationsSection";
 import CtaButtonGroup from "@/components/CtaButtonGroup";
 import RevealOnScroll from "@/components/RevealOnScroll";
-import ExpandableBio from "@/components/ExpandableBio";
+import HeroBio from "@/components/HeroBio";
 import DesktopHero from "@/components/DesktopHero";
 import { featureIdFromKey, phaseIdFromKey, ORGANIZATIONS_SECTION_KEY, POSTS_SECTION_KEY } from "@/lib/homepage-layout";
-
-const FALLBACK_HEADLINE = "A life spent teaching, organising, and showing up when it matters.";
-const FALLBACK_BODY =
-  "Dipak Chatterjee has spent over two decades as a schoolteacher and headmaster in Chanchal, North Malda, alongside a parallel life of community organising. This is his record of work, and a direct line for anyone who needs help.";
 
 // Title/description/openGraph still come from app/(site)/layout.tsx's
 // generateMetadata (settings-driven) — this only adds the homepage's own
@@ -90,13 +93,8 @@ export default async function HomePage() {
   const s = settings as SiteSettings | null;
   const { posts } = await getPostsListOrEmpty({ page: 1, pageSize: s?.notable_works_limit ?? 6 });
 
-  const headline = s?.hero_headline || FALLBACK_HEADLINE;
-  const body = s?.hero_body || FALLBACK_BODY;
+  const { headline, body, badgeSubtitle, badgeTitle } = heroContent(s);
   const themePrimary = s?.theme_primary_color || "#C1832B";
-  // No fallback text here (unlike headline/body): a blank badge field
-  // means "don't show the badge", not "show placeholder copy".
-  const badgeSubtitle = s?.hero_badge_subtitle?.trim() || "";
-  const badgeTitle = s?.hero_badge_title?.trim() || "";
   const orgMaxPerRow = s?.org_max_per_row ?? 6;
   const orgs = (organizations as Organization[]) ?? [];
   // Same rule as the header/footer: a button to a homepage section that
@@ -126,7 +124,7 @@ export default async function HomePage() {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={s.hero_image_url}
-                alt="Portrait of Dipak Chatterjee"
+                alt={HERO_PORTRAIT_ALT}
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (
@@ -135,12 +133,14 @@ export default async function HomePage() {
             <div className="absolute inset-0 bg-gradient-to-t from-navy-900 via-navy-900/30 to-transparent" />
 
             <div className="absolute inset-x-0 bottom-0 px-5 pb-6">
-              <h1 className="font-display text-4xl leading-[1.1] text-white">{headline}</h1>
+              <h1 id="hero-heading-mobile" className="font-display text-4xl leading-[1.1] text-white">
+                {headline}
+              </h1>
             </div>
           </div>
 
           <div className="px-5 pt-6 pb-10 bg-paper-100">
-            <ExpandableBio text={body} />
+            <HeroBio text={body} href={ABOUT_PATH} describedBy="hero-heading-mobile" />
 
             <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
               <CtaButtonGroup buttons={ctas} themePrimary={themePrimary} />
@@ -148,13 +148,12 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Desktop hero — same side-by-side layout, now a client component
-            so the portrait can grow/shrink in sync with Read More/Read
-            Less (see components/DesktopHero.tsx). */}
+        {/* Desktop hero — side-by-side layout (components/DesktopHero.tsx). */}
         <section className="hidden md:block ledger-lines border-b border-line">
           <DesktopHero
             headline={headline}
             body={body}
+            readMoreHref={ABOUT_PATH}
             ctas={ctas}
             themePrimary={themePrimary}
             heroImageUrl={s?.hero_image_url}
@@ -181,7 +180,11 @@ export default async function HomePage() {
           if (!feature) return null;
           return (
             <RevealOnScroll key={key}>
-              <FeatureSection feature={feature} anchorId={anchorPlan.featureAnchorIds.get(feature.id)} />
+              <FeatureSection
+                feature={feature}
+                anchorId={anchorPlan.featureAnchorIds.get(feature.id)}
+                readMoreHref={feature.id === anchorPlan.notablePeopleFeatureId ? NOTABLE_PEOPLE_PATH : undefined}
+              />
             </RevealOnScroll>
           );
         }

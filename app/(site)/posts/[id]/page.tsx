@@ -23,7 +23,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
-import { ExternalLink, ArrowLeft } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { getPostById } from "@/lib/queries/posts";
 import type { PostLink, PostWithMedia } from "@/types/domain";
 import MediaPlayer from "@/components/MediaPlayer";
@@ -139,7 +139,6 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
           href="/"
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--theme-primary)] hover:opacity-80 mb-8"
         >
-          <ArrowLeft className="w-4 h-4" />
           Back to Home
         </Link>
 
