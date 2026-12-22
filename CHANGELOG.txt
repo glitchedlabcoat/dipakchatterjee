@@ -8,6 +8,41 @@ rewritten.
 
 --------------------
 
+[v1.26.0] - 2026-12-22
+
+Admin 2FA is the owner's manual switch again (ENABLE_ADMIN_2FA=true),
+each code goes to the admin who is signing in instead of the owner, and
+closing the dashboard tab signs the admin out after the browser's
+"Leave site?" warning (a reload keeps the session). The login-code
+email always shows "Dipak Chatterjee" as the sender. No migration.
+
+* Added: sign-out when the tab closes - components/admin/
+  TabCloseGuard.tsx, lib/admin-tab-close.ts and app/api/admin/
+  session-close/route.ts (all new). beforeunload prompt (not for
+  same-tab links, form posts, Sign out or the inactivity sign-out); on
+  pagehide a beacon turns admin_otp_session into an otp_closing token
+  for at most 30 s and other dashboard tabs are told. The next page
+  load's heartbeat decides: a reload resumes 15 minutes; any other load
+  ends the session (Supabase signOut, cookie deleted) and shows
+  /admin/login?signed_out=tab_closed with a notice. Another open tab
+  keeps the session.
+* Changed: lib/feature-flags.ts - 2FA only with ENABLE_ADMIN_2FA=true
+  (trimmed, any case), as before v1.25.1. DISABLE_ADMIN_2FA is gone.
+* Changed: lib/otp-login.ts - requestLoginOtp(userId, accountEmail)
+  sends the code to the signing-in user's own profile email, else their
+  sign-in address; never to the owner for someone else.
+* Fixed: lib/notify/email.ts - the login-code sender name falls back to
+  "Dipak Chatterjee" when BREVO_FROM_EMAIL has no name. Production
+  already sends as "Dipak Chatterjee" <mail@janatardipak.com>.
+* Security: otp_closing is a signed token purpose of its own; a mid-2FA
+  token can't stand in for it, nor the reverse. The close route only
+  shortens a valid session. The login notice is a fixed text.
+* Verification: npm test 243/243, tsc, eslint, next build; headless
+  Edge against the dev server, 28/28 (close, reload, Stay, links, Sign
+  out, Back, two tabs).
+
+--------------------
+
 [v1.25.1] - 2026-12-22
 
 Admin 2FA (an emailed sign-in code) is on in code, and the dashboard's

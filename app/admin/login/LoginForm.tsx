@@ -5,10 +5,10 @@
 // admin_pending_2fa cookie and sends the OTP, so this hard-navigates on
 // to /admin/verify-otp next rather than straight to /admin — except for
 // the "verified" step, which grants the real dashboard session right
-// away. That happens both as a fail-safe (no admin email on file
-// anywhere to challenge against — see lib/otp-login.ts) and, currently,
-// whenever FEATURE_FLAGS.REQUIRE_OTP is off (lib/feature-flags.ts: only
-// with the emergency DISABLE_ADMIN_2FA=true since v1.25.1).
+// away. That happens both as a fail-safe (no email address for the
+// account anywhere to challenge against — see lib/otp-login.ts) and
+// whenever FEATURE_FLAGS.REQUIRE_OTP is off (lib/feature-flags.ts: off
+// unless the owner sets ENABLE_ADMIN_2FA=true on Render).
 
 "use client";
 
@@ -17,7 +17,16 @@ import { createClient } from "@/utils/supabase/client";
 import { Loader2 } from "lucide-react";
 import { requestLoginOtp } from "./actions";
 
-export default function LoginForm({ brandName, brandSubtitle }: { brandName: string; brandSubtitle: string }) {
+export default function LoginForm({
+  brandName,
+  brandSubtitle,
+  notice = null,
+}: {
+  brandName: string;
+  brandSubtitle: string;
+  /** Why the admin is here, e.g. signed out by closing the tab (see page.tsx). */
+  notice?: string | null;
+}) {
   const supabase = createClient();
 
   const [email, setEmail] = useState("");
@@ -64,6 +73,12 @@ export default function LoginForm({ brandName, brandSubtitle }: { brandName: str
           <p className="font-display text-2xl text-navy-900">{brandName}</p>
           <p className="text-sm text-ink-400 mt-1">{brandSubtitle}</p>
         </div>
+
+        {notice && (
+          <p className="mb-4 rounded-md border border-line bg-white px-4 py-3 text-sm text-navy-900" role="status">
+            {notice}
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="bg-white border border-line rounded-xl p-6 space-y-5">
           <div>

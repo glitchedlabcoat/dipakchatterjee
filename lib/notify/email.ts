@@ -116,7 +116,9 @@ export async function sendOtpEmail(toEmail: string, code: string): Promise<Email
 
   const timestamp = formatTimestamp(new Date());
   const result = await send({
-    from: formatMailbox(sender.name, sender.address),
+    // Always shown as the site's name ("Dipak Chatterjee"), from the
+    // address in BREVO_FROM_EMAIL, even if that variable has no name part.
+    from: formatMailbox(sender.name || BRAND_NAME, sender.address),
     to: [toEmail],
     subject: `${code} is your ${BRAND_NAME} admin verification code`,
     html: buildOtpEmailHtml(code, timestamp),

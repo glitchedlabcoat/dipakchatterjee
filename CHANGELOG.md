@@ -5,6 +5,36 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.26.0] - 2026-12-22
+
+Admin 2FA is the owner's manual switch again (`ENABLE_ADMIN_2FA=true`), each code goes to the admin who is signing in instead of the owner, and closing the dashboard tab signs the admin out after the browser's "Leave site?" warning (a reload keeps the session). The login-code email always shows "Dipak Chatterjee" as the sender. No migration.
+
+### Added
+
+- **Sign-out when the tab closes** (`components/admin/TabCloseGuard.tsx`, `lib/admin-tab-close.ts`, `app/api/admin/session-close/route.ts`, all new): a `beforeunload` prompt in the protected layout, skipped for same-tab link clicks the page didn't handle, native form posts, and the dashboard's own sign-out and inactivity redirect (`disarmTabCloseGuard()`).
+  - On `pagehide`, a beacon to `POST /api/admin/session-close` re-signs `admin_otp_session` as an `otp_closing` token for at most 30 s (`TAB_CLOSE_GRACE_SECONDS`, never longer than the session had left), and a `BroadcastChannel` message tells other dashboard tabs.
+  - The next page load sends one heartbeat with a reason from `PerformanceNavigationTiming.type`: `reload` resumes a full 15-minute session; anything else (`open`, including a back/forward-cache restore) ends a closing session (Supabase `signOut()`, cookie deleted, `401 {ended: true}`) and goes to `/admin/login?signed_out=tab_closed`, which shows a fixed notice.
+  - Other open dashboard tabs send a plain heartbeat 1.5 s later, so closing one of several tabs keeps the session.
+  - `app/api/admin/heartbeat/route.ts` reads the optional `{"reason"}` body (`parseSessionPing()`, `decideSessionPing()`); SessionTimer's activity pings send none and behave as before.
+
+### Changed
+
+- **2FA switch** (`lib/feature-flags.ts`): `isAdmin2faRequired()` is true only when `ENABLE_ADMIN_2FA` is `true` (spaces trimmed, any case), as before v1.25.1. `DISABLE_ADMIN_2FA` is gone. `.env.example` lists `ENABLE_ADMIN_2FA` under Optional, and `DISABLE_ADMIN_2FA` under "Delete from Render".
+- **A code for each admin** (`lib/otp-login.ts`, `app/admin/login/actions.ts`): `requestLoginOtp(userId, accountEmail)` reads the signing-in user's own profile, falling back to their Supabase Auth email. The owner's address is no longer used for anyone else's sign-in.
+
+### Fixed
+
+- **Sender name** (`lib/notify/email.ts`): the login-code email falls back to "Dipak Chatterjee" when `BREVO_FROM_EMAIL` has no name part, as the outbox already did. Production already sends as `"Dipak Chatterjee" <mail@janatardipak.com>` (read-only check of `email_messages.from_header`); examples now use that address.
+
+### Security
+
+- `otp_closing` is a third signed token purpose (`lib/otp-session.ts`): `verifyOtpSessionToken()` accepts it with `closing: true`, `verifyPending2faToken()` never does, and a relabelled token fails the HMAC. The close route only shortens a valid session and makes no Supabase call; with SameSite=Lax cookies, another site's POST does nothing. The login notice comes from a fixed list.
+
+### Verification
+
+- `npm test` 243/243 (`tests/unit/admin-tab-close.test.ts` new, 14; `otp-brevo` +5; `feature-flags` rewritten, 4), `tsc --noEmit`, `eslint`, `next build`.
+- Headless Edge against the dev server with a fake Supabase, 28/28: the dialog on close, reload and a typed address; Stay keeps the session; a reload resumes it; a plain link and Sign out leave without the dialog; closing then reopening lands on the login page with the notice and both cookies cleared; Back after leaving does the same; with two tabs, closing one keeps the session.
+
 ## [v1.25.1] - 2026-12-22
 
 Admin 2FA (an emailed sign-in code) is on in code, and the dashboard's 15-minute inactivity sign-out is enforced by the server. Before, with 2FA off (the default), `proxy.ts` accepted any Supabase session, which lasts for days, so an admin who closed the tab was still signed in hours later; only the client-side countdown signed anyone out, and only while the tab stayed open. Also: a Render checklist in `.env.example`, and the Brevo "unrecognised IP address" fix in `docs/email-system.md`. No migration.

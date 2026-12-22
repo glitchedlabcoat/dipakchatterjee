@@ -28,11 +28,13 @@
 //      /admin/verify-otp. Scoped to these prefixes so public pages
 //      never pay for an extra Supabase auth round trip.
 //
-//      This holds whether 2FA (lib/feature-flags.ts; on in code since
-//      v1.25.1) is on or off: with it off (the emergency
-//      DISABLE_ADMIN_2FA=true), requestLoginOtp() grants the dashboard
-//      session straight after the password, and /admin/verify-otp is
-//      never reached.
+//      This holds whether 2FA (lib/feature-flags.ts: the owner's switch,
+//      ENABLE_ADMIN_2FA=true) is on or off: with it off,
+//      requestLoginOtp() grants the dashboard session straight after the
+//      password, and /admin/verify-otp is never reached. A session in
+//      its short "closing" window after the tab was closed
+//      (lib/admin-tab-close.ts) still counts here; the page that loads
+//      then decides whether it resumes (a reload) or ends.
 //      Until v1.25.1 a Supabase session alone counted as signed in
 //      with 2FA off; Supabase sessions last for days, so admins were
 //      still signed in when they came back hours later.

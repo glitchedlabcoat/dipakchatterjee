@@ -13,6 +13,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getAuthedUser, getViewerProfile } from "@/lib/admin-auth";
 import SessionTimer from "@/components/admin/SessionTimer";
+import TabCloseGuard from "@/components/admin/TabCloseGuard";
 import AdminPresence from "@/components/admin/AdminPresence";
 import AdminSidebar from "@/components/admin/AdminSidebar";
 import SidebarToggleButton from "@/components/admin/SidebarToggleButton";
@@ -94,6 +95,9 @@ export default async function AdminProtectedLayout({
           <style>{"nextjs-portal, [data-nextjs-toast] { display: block !important; }"}</style>
 
           <AdminTopProgressBar />
+          {/* Closing the tab signs the admin out, after the browser's own
+              warning (lib/admin-tab-close.ts). */}
+          <TabCloseGuard />
 
           <AdminSidebar
             brandName={brandName}

@@ -1,6 +1,8 @@
-// The admin login code (2FA) delivered through Brevo: what is sent, the
-// new-code cooldown, expiry, attempts and one-time use, and that a provider
-// failure fails closed without leaking the code, the address or the key.
+// The admin login code (2FA) delivered through Brevo: who it goes to (the
+// account signing in, never the owner on everyone's behalf), the sender,
+// the new-code cooldown, expiry, attempts and one-time use, and that a
+// provider failure fails closed without leaking the code, the address or
+// the key.
 // Supabase is a tiny in-memory stand-in; fetch is mocked, so nothing
 // reaches Brevo.
 import { test } from "node:test";
@@ -11,7 +13,8 @@ import { randomBytes } from "node:crypto";
 // A throwaway key for hashing codes in this test only.
 process.env.APP_ENCRYPTION_KEY = randomBytes(32).toString("hex");
 
-const ADMIN_EMAIL = "owner@example.org";
+const ADMIN_EMAIL = "signing-in@example.org";
+const OWNER_EMAIL = "owner@example.org";
 const KEY = "xkeysib-TEST-not-real";
 
 type Row = Record<string, unknown>;
@@ -71,25 +74,29 @@ globalThis.fetch = (async (url: string, init: RequestInit) => {
 
 function reset(userId: string) {
   tables.admin_otp_codes = tables.admin_otp_codes.filter((r) => r.user_id !== userId);
-  tables.profiles = [{ id: "admin", is_admin: true, email: ADMIN_EMAIL, phone: null }];
+  // The signing-in account plus the site owner, whose inbox must stay out of it.
+  tables.profiles = [
+    { id: "owner", is_admin: true, email: OWNER_EMAIL, phone: null },
+    { id: userId, is_admin: false, email: ADMIN_EMAIL, phone: null },
+  ];
   sent = [];
   answer = () => new Response(JSON.stringify({ messageId: "<otp@smtp-relay.mailin.fr>" }), { status: 201 });
   process.env.BREVO_API_KEY = KEY;
-  process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <office@janatardipak.com>";
+  process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <mail@janatardipak.com>";
 }
 
 function codeFrom(subject: string): string {
   return /^(\d+) is your/.exec(subject)?.[1] ?? "";
 }
 
-test("the login code goes to the admin's address through Brevo and is stored only as a hash", async () => {
+test("the login code goes to the signing-in admin's own address through Brevo and is stored only as a hash", async () => {
   reset("u1");
   assert.deepEqual(await requestLoginOtp("u1"), { status: "sent" });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, "https://api.brevo.com/v3/smtp/email");
   assert.equal(sent[0].headers["api-key"], KEY);
   assert.deepEqual(sent[0].body.to, [{ email: ADMIN_EMAIL }]);
-  assert.equal(sent[0].body.sender.email, "office@janatardipak.com");
+  assert.deepEqual(sent[0].body.sender, { name: "Dipak Chatterjee", email: "mail@janatardipak.com" });
   const code = codeFrom(sent[0].body.subject);
   assert.match(code, /^\d{6}$/);
   assert.ok(sent[0].body.textContent.includes(code));
@@ -98,6 +105,51 @@ test("the login code goes to the admin's address through Brevo and is stored onl
   assert.ok(stored.code_hash && stored.code_hash !== code, "never stored in plain text");
   assert.deepEqual(await verifyLoginOtp("u1", code), { ok: true });
   assert.deepEqual(await verifyLoginOtp("u1", code), { ok: false, reason: "not_found" }, "one-time use");
+});
+
+test("each admin gets their own code: two accounts signing in, two inboxes, the owner's untouched", async () => {
+  reset("u8");
+  tables.profiles.push({ id: "u9", is_admin: true, email: "second-admin@example.org", phone: null });
+  await requestLoginOtp("u8", "u8-login@example.org");
+  await requestLoginOtp("u9", "u9-login@example.org");
+  assert.deepEqual(
+    sent.map((m) => m.body.to),
+    [[{ email: ADMIN_EMAIL }], [{ email: "second-admin@example.org" }]]
+  );
+  assert.ok(!JSON.stringify(sent).includes(OWNER_EMAIL), "nothing goes to the owner for someone else's sign-in");
+});
+
+test("the owner signing in gets the owner's code", async () => {
+  reset("u10");
+  await requestLoginOtp("owner", "owner-login@example.org");
+  assert.deepEqual(sent[0].body.to, [{ email: OWNER_EMAIL }]);
+});
+
+test("with no email on the profile, the code goes to the address the account signs in with", async () => {
+  reset("u11");
+  tables.profiles = tables.profiles.map((r) => (r.id === "u11" ? { ...r, email: null } : r));
+  assert.deepEqual(await requestLoginOtp("u11", "login-address@example.org"), { status: "sent" });
+  assert.deepEqual(sent[0].body.to, [{ email: "login-address@example.org" }]);
+
+  reset("u12");
+  tables.profiles = tables.profiles.filter((r) => r.id !== "u12");
+  assert.deepEqual(await requestLoginOtp("u12", "no-profile@example.org"), { status: "sent" });
+  assert.deepEqual(sent[0].body.to, [{ email: "no-profile@example.org" }]);
+});
+
+test("with no address anywhere there is nowhere to send a code (the existing fail-safe)", async () => {
+  reset("u13");
+  tables.profiles = tables.profiles.filter((r) => r.id !== "u13");
+  assert.deepEqual(await requestLoginOtp("u13", null), { status: "skipped" });
+  assert.deepEqual(await requestLoginOtp("u13"), { status: "skipped" });
+  assert.equal(sent.length, 0);
+});
+
+test("the code is from \"Dipak Chatterjee\" even when BREVO_FROM_EMAIL is a bare address", async () => {
+  reset("u14");
+  process.env.BREVO_FROM_EMAIL = "mail@janatardipak.com";
+  await requestLoginOtp("u14");
+  assert.deepEqual(sent[0].body.sender, { name: "Dipak Chatterjee", email: "mail@janatardipak.com" });
 });
 
 test("a second request inside the cooldown sends nothing", async () => {

@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { logoutAdmin } from "@/app/admin/session-actions";
+import { disarmTabCloseGuard } from "@/components/admin/TabCloseGuard";
 
 const SESSION_SECONDS = 15 * 60;
 const HEARTBEAT_MIN_INTERVAL_MS = 30 * 1000;
@@ -46,6 +47,8 @@ export default function SessionTimer() {
 
   const handleExpire = useCallback(async () => {
     await logoutAdmin().catch(() => {});
+    // Already signed out: no "Leave site?" dialog for the redirect below.
+    disarmTabCloseGuard();
     alert("Session expired due to inactivity.");
     // Hard navigation, matching SignOutButton.tsx: guarantees the login
     // page's server-side check re-reads cookies fresh, no client router
@@ -99,7 +102,7 @@ export default function SessionTimer() {
       className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md border tabular-nums ${
         isLow ? "border-rust/40 text-rust bg-rust/5" : "border-line text-ink-400 bg-paper-100"
       }`}
-      title="Time remaining before automatic sign-out due to inactivity"
+      title="Time remaining before automatic sign-out due to inactivity. Closing this tab also signs you out."
     >
       <ShieldCheck className="w-3.5 h-3.5" />
       Session: {formatTime(secondsLeft)}

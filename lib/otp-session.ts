@@ -15,6 +15,13 @@
 //     15-minute window on user activity, and once it lapses the admin
 //     is treated as logged out even if the underlying Supabase session
 //     is still technically valid.
+//   - the same admin_otp_session cookie in its "closing" form
+//     (purpose otp_closing): what the session becomes for a few seconds
+//     after the dashboard tab is closed (app/api/admin/session-close,
+//     lib/admin-tab-close.ts). It still opens the dashboard, so a reload
+//     can pick the session back up, but verifyOtpSessionToken() reports
+//     closing: true so the heartbeat can end it if the dashboard is
+//     reopened instead.
 //
 // Token shape: "<purpose>.<userId>.<expiryMs>.<hmacHex>" — HMAC-SHA256
 // keyed by APP_ENCRYPTION_KEY. The purpose tag is signed as part of the
@@ -36,7 +43,7 @@ export const PENDING_2FA_COOKIE = "admin_pending_2fa";
 // window to outlive the code itself.
 export const PENDING_2FA_TTL_SECONDS = 5 * 60;
 
-type TokenPurpose = "otp_verified" | "pending_2fa";
+type TokenPurpose = "otp_verified" | "otp_closing" | "pending_2fa";
 
 function secret(): string {
   const key = process.env.APP_ENCRYPTION_KEY;
@@ -58,13 +65,17 @@ function createToken(purpose: TokenPurpose, userId: string, ttlSeconds: number):
   return `${payload}.${sign(payload)}`;
 }
 
-function verifyToken(purpose: TokenPurpose, token: string | undefined | null): { userId: string; exp: number } | null {
+function verifyToken(
+  purposes: readonly TokenPurpose[],
+  token: string | undefined | null
+): { userId: string; exp: number; purpose: TokenPurpose } | null {
   if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 4) return null;
 
   const [tokenPurpose, userId, expStr, sig] = parts;
-  if (tokenPurpose !== purpose) return null;
+  const purpose = purposes.find((p) => p === tokenPurpose);
+  if (!purpose) return null;
 
   const exp = Number(expStr);
   if (!userId || !Number.isFinite(exp)) return null;
@@ -86,15 +97,27 @@ function verifyToken(purpose: TokenPurpose, token: string | undefined | null): {
 
   if (Date.now() > exp) return null;
 
-  return { userId, exp };
+  return { userId, exp, purpose };
 }
 
 export function createOtpSessionToken(userId: string, ttlSeconds: number = OTP_SESSION_TTL_SECONDS): string {
   return createToken("otp_verified", userId, ttlSeconds);
 }
 
-export function verifyOtpSessionToken(token: string | undefined | null): { userId: string; exp: number } | null {
-  return verifyToken("otp_verified", token);
+/** The closing form of the dashboard session: see the file header. */
+export function createClosingSessionToken(userId: string, ttlSeconds: number): string {
+  return createToken("otp_closing", userId, ttlSeconds);
+}
+
+/**
+ * The dashboard session, live or closing. `closing` is true in the few
+ * seconds after the tab was closed (lib/admin-tab-close.ts).
+ */
+export function verifyOtpSessionToken(
+  token: string | undefined | null
+): { userId: string; exp: number; closing: boolean } | null {
+  const verified = verifyToken(["otp_verified", "otp_closing"], token);
+  return verified ? { userId: verified.userId, exp: verified.exp, closing: verified.purpose === "otp_closing" } : null;
 }
 
 export function createPending2faToken(userId: string, ttlSeconds: number = PENDING_2FA_TTL_SECONDS): string {
@@ -102,7 +125,8 @@ export function createPending2faToken(userId: string, ttlSeconds: number = PENDI
 }
 
 export function verifyPending2faToken(token: string | undefined | null): { userId: string; exp: number } | null {
-  return verifyToken("pending_2fa", token);
+  const verified = verifyToken(["pending_2fa"], token);
+  return verified ? { userId: verified.userId, exp: verified.exp } : null;
 }
 
 /** Standard cookie options for setting/clearing either session cookie. */

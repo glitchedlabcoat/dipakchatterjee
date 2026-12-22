@@ -21,14 +21,14 @@ Every email the site sends and receives goes through **Brevo**. There is no seco
 
 The result: a receipt is never sent twice because of a timeout; at worst it waits for a person to decide.
 
-**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. Because login needs Brevo, unsetting `BREVO_API_KEY` in production also stops administrators from signing in. 2FA is on in code since v1.25.1 (`lib/feature-flags.ts`), and the code goes to the ADMIN (owner) profile's email whoever signs in (`lib/otp-login.ts`). **If Brevo can't deliver codes and nobody can sign in:** set `DISABLE_ADMIN_2FA=true` on Render with Save and deploy (the password alone then signs in), fix Brevo, then remove it. `ENABLE_ADMIN_2FA` is no longer read.
+**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. While 2FA is on, login needs Brevo, so unsetting `BREVO_API_KEY` in production also stops administrators from signing in. 2FA is the owner's manual switch (`lib/feature-flags.ts`): on only with `ENABLE_ADMIN_2FA=true` on Render, applied with Save and deploy; unset, the password alone signs in. Each code goes to the person signing in, their own profile email, else the address they sign in with (`lib/otp-login.ts`; until v1.26.0 every code went to the owner). It is sent as "Dipak Chatterjee" from the `BREVO_FROM_EMAIL` address, even if that variable has no name part. **If Brevo can't deliver codes and nobody can sign in:** remove `ENABLE_ADMIN_2FA` on Render with Save and deploy, fix Brevo, then turn it back on. (`DISABLE_ADMIN_2FA`, from v1.25.1, is no longer read.)
 
 **Messages from before the switch.** Queued messages that were never tried go out through Brevo. Messages the previous email provider already tried are not re-sent automatically, because it may have delivered them; they show as failed with that explanation. Messages it accepted keep their last status (delivery reports from it are no longer received), and the dashboard describes them as "Accepted by the previous email provider", never by its name.
 
 ### Setting up Brevo (owner; needs Brevo access)
 
 1. **Domain.** Authenticate `janatardipak.com` in Brevo (senders and domains), and add the sender address used in `BREVO_FROM_EMAIL` as a Brevo sender. Brevo shows DKIM/DMARC records to add at Hostinger; that is a DNS change, not done here.
-2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <office@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. On Render, save with **Save and deploy** (or deploy afterwards): a value saved with "Save only" doesn't reach the running site.
+2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <mail@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. On Render, save with **Save and deploy** (or deploy afterwards): a value saved with "Save only" doesn't reach the running site.
    - **Authorized IPs.** If Brevo's "Block unknown IP addresses" is on, every call from an address not on its list is refused: the Outbox shows *Brevo unauthorized: We have detected you are using an unrecognised IP address …*, and login codes fail the same way. Render sends from shared address ranges per region, and the server's address can change within them. So authorize the ranges, not one address: in Render, open the service → **Connect** → **Outbound** and copy every range; in Brevo, click your name → **Security** → **Authorized IPs** and paste them, one per line (ranges written like `203.0.113.0/24` are accepted). Then press **Retry** on the refused messages. Render last changed these ranges in late 2025, announced about a month ahead. The alternative, turning off blocking for API keys, leaves the key as the only protection.
 3. **Delivery reports.** Generate a token (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), set it on Render as `BREVO_WEBHOOK_TOKEN`, and create the webhook with Brevo's API. Run this from your own terminal with the key and token in environment variables, so neither is typed into a file:
 
@@ -93,7 +93,7 @@ What is kept and shown:
 
 1. **Approvals.** Mr. Dipak approves the privacy wording that names Brevo (see "Retention and privacy"). Nothing is deployed before that.
 2. **Brevo first, on the version already live.** Set `BREVO_API_KEY`, `BREVO_FROM_EMAIL` and `BREVO_WEBHOOK_TOKEN` on Render and create the delivery webhook ("Setting up Brevo"). The version live since 21 December 2026 already sends through Brevo once its key is set, so this moves sending to Brevo before any code changes.
-3. **Verify.** Settings shows Brevo, the sender and Delivery reports in green; a test email arrives; signing out and in again delivers the login code. If the login code doesn't arrive, unset `BREVO_API_KEY` to go back to how it was, and fix Brevo first.
+3. **Verify.** Settings shows Brevo, the sender and Delivery reports in green; a test email arrives; with 2FA on, signing out and in again delivers the login code. If the login code doesn't arrive, unset `BREVO_API_KEY` to go back to how it was, and fix Brevo first.
 4. **Let the queue settle.** In Outbox and Settings → System email history, wait until nothing is queued or sending. Review any "Not sent automatically" or "Outcome unknown" row (check the matching provider's records) before pressing Retry.
 5. **Deploy the Brevo-only version**, then repeat step 3.
 6. **Retire the previous provider** (below), and turn on receiving whenever wanted ("Receiving through Brevo").
@@ -162,7 +162,7 @@ Every email is first written to `email_messages` (an outbox), then sent through 
 |---|---|
 | Code for A–E | Done, Brevo only. Type-check, lint and build pass; unit tests with Brevo and Supabase mocked; the migration tested on a disposable Postgres (PGlite). |
 | Live | The Brevo-only version (v1.25.0) has been live since 2026-12-22, 08:32 IST. |
-| Tested against real Brevo | The first test email (2026-12-22) reached Brevo and was refused: "unrecognised IP address". It needs Render's outbound ranges in Brevo's Authorized IPs (see "Setting up Brevo", step 2), then Retry. Before that, no email had ever been queued in production. |
+| Tested against real Brevo | The first test email (2026-12-22, 08:45 IST) reached Brevo and was refused: "unrecognised IP address". Once Render's outbound ranges were in Brevo's Authorized IPs (see "Setting up Brevo", step 2), a test email at 09:16 IST was accepted, sent as `"Dipak Chatterjee" <mail@janatardipak.com>`. Before that, no email had ever been queued in production. |
 | Database migration | Complete in production: a read-only check on 2026-12-22 found every column the code uses, including `queued_at`, `trashed_at` and `trashed_by`. |
 | Render environment variables | `BREVO_API_KEY` and `BREVO_FROM_EMAIL` are set (the test email reached Brevo). `BREVO_WEBHOOK_TOKEN` and `CRON_SECRET` are set (both routes answer 401, checked 2026-12-22). The previous email provider's variables can be removed. Checklist: `.env.example`. |
 | Brevo | Delivery webhook: not confirmed. Receiving: no subdomain or MX records yet; `BREVO_INBOUND_ENABLED` unset. |
@@ -196,7 +196,7 @@ Before running it, check that the live `complaints` table looks like the repo's 
 | Name | Purpose |
 |---|---|
 | `BREVO_API_KEY` | Sends all mail, including the admin login code. Unset → nothing is sent, and in production administrators can't receive login codes. |
-| `BREVO_FROM_EMAIL` | **Required.** The default sender, e.g. `Dipak Chatterjee <office@janatardipak.com>`; it must be a sender verified in Brevo. It also defines "our domain": Settings only accepts sender addresses on it, and received mail is only kept when addressed to it or its subdomains. Unset → nothing is sent. |
+| `BREVO_FROM_EMAIL` | **Required.** The default sender, e.g. `Dipak Chatterjee <mail@janatardipak.com>`; it must be a sender verified in Brevo. It also defines "our domain": Settings only accepts sender addresses on it, and received mail is only kept when addressed to it or its subdomains. Unset → nothing is sent. |
 | `BREVO_WEBHOOK_TOKEN` | Shared secret for `/api/webhooks/brevo` and `/api/webhooks/brevo/inbound` (Brevo sends it as `X-Webhook-Token`, or as a bearer token). At least 32 characters; unset or shorter → both routes return 404. |
 | `BREVO_INBOUND_ENABLED` | `true` turns receiving on (the Inbox). Leave **unset** until the receiving subdomain's MX records and the inbound webhook exist and the token check in "Receiving through Brevo" has passed; unset, received mail is acknowledged and dropped. |
 | `CRON_SECRET` | The bearer token the scheduler sends to `/api/cron/email` (and the existing `/api/cron/purge-complaints`). Unset → both routes return 404. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
@@ -312,7 +312,7 @@ Never use a real citizen's address for a test.
 
 ## Rollback
 
-- There is no fallback provider. Unsetting `BREVO_API_KEY` stops all sending, including login codes (administrators then can't sign in).
+- There is no fallback provider. Unsetting `BREVO_API_KEY` stops all sending, including login codes (with 2FA on, administrators then can't sign in).
 - Unset `CRON_SECRET` or `BREVO_WEBHOOK_TOKEN` → the matching routes return 404.
 - Unset `BREVO_INBOUND_ENABLED` → received mail is acknowledged and dropped.
 - Untick the toggles in Settings → nothing new is queued.

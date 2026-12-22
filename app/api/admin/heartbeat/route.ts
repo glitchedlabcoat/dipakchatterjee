@@ -4,10 +4,19 @@
 // 15-minute inactivity window forward without a full page reload.
 // Requires an already-valid OTP session (won't resurrect an expired or
 // missing one — that's a fresh login, not a heartbeat).
+//
+// The optional JSON body {"reason": ...} is for closing the tab
+// (lib/admin-tab-close.ts). A freshly loaded dashboard page sends
+// "reload" or "open"; SessionTimer's activity pings and other open tabs
+// send none ("activity"). A session in its short closing window (the tab
+// was just closed) resumes on "reload" or "activity", and ends on "open":
+// the dashboard was reopened rather than reloaded, so the admin is signed
+// out completely and told why on the login page.
 
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
+import { decideSessionPing, parseSessionPing } from "@/lib/admin-tab-close";
 import {
   OTP_SESSION_COOKIE,
   OTP_SESSION_TTL_SECONDS,
@@ -16,7 +25,8 @@ import {
   verifyOtpSessionToken,
 } from "@/lib/otp-session";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const ping = parseSessionPing(await request.text().catch(() => ""));
   const supabase = await createClient();
 
   // A transient auth-check failure here should just fail this one
@@ -39,9 +49,17 @@ export async function POST() {
 
   const cookieStore = await cookies();
   const existing = verifyOtpSessionToken(cookieStore.get(OTP_SESSION_COOKIE)?.value);
+  const decision = decideSessionPing(existing && existing.userId === user.id ? existing : null, ping);
 
-  if (!existing || existing.userId !== user.id) {
+  if (decision === "reject") {
     return NextResponse.json({ ok: false }, { status: 401 });
+  }
+
+  if (decision === "end") {
+    // Same as signing out (app/admin/session-actions.ts).
+    await supabase.auth.signOut().catch((err: unknown) => console.error("[heartbeat] signOut failed:", err));
+    cookieStore.delete(OTP_SESSION_COOKIE);
+    return NextResponse.json({ ok: false, ended: true }, { status: 401 });
   }
 
   const token = createOtpSessionToken(user.id);

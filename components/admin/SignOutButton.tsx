@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { LogOut, Loader2 } from "lucide-react";
 import { logoutAdmin } from "@/app/admin/session-actions";
+import { disarmTabCloseGuard } from "@/components/admin/TabCloseGuard";
 
 export default function SignOutButton() {
   const [loading, setLoading] = useState(false);
@@ -16,6 +17,8 @@ export default function SignOutButton() {
     // (see app/admin/session-actions.ts) — signing out of Supabase
     // alone would leave the OTP cookie valid for its remaining TTL.
     await logoutAdmin();
+    // Signed out on purpose: no "Leave site?" dialog for the redirect below.
+    disarmTabCloseGuard();
 
     // Deliberately NOT using router.push()/router.refresh() here.
     // Calling both together races Next's client-side router cache

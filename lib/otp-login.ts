@@ -5,12 +5,14 @@
 // service-role client (admin_otp_codes has no client-facing RLS
 // policies at all — see the migration).
 //
-// The OTP always goes to the site's single ADMIN profile's email (not
-// necessarily whichever account is logging in) — this is a small site
-// where the admin is meant to be the one gatekeeping every login,
-// including a standard USER account's. See
-// app/admin/login/actions.ts for how this plugs into the two-step
-// login flow (password, then this).
+// The code goes to the account that is signing in: that person's own
+// profile email (kept in step with their sign-in address by
+// app/admin/(protected)/settings/user-actions.ts), or, with none on the
+// profile, the address they signed in with. It used to go to the owner
+// for every account; since v1.26.0 each admin gets their own. Whether a
+// code is asked for at all is the owner's switch, ENABLE_ADMIN_2FA
+// (lib/feature-flags.ts). See app/admin/login/actions.ts for how this
+// plugs into the two-step login flow (password, then this).
 //
 // SMS is temporarily disabled (SMS_OTP_ENABLED below) — the `phone`
 // column and the dashboard's phone field stay put so it can be
@@ -20,8 +22,8 @@
 // shouldn't lock the admin out. In practice that made OTP silently
 // optional — the exact "password alone gets you into the dashboard"
 // bypass this file now closes. The only remaining fail-safe is the
-// truly unrecoverable case: the admin profile has no email address on
-// file at all, so there is nowhere to send a challenge to no matter how
+// truly unrecoverable case: the account has no email address anywhere
+// (profile or sign-in), so there is nowhere to send a challenge to no matter how
 // the provider is configured. Whenever the provider itself isn't
 // configured but an email address exists, the code is logged to the
 // server console instead of a real inbox — enough to complete the flow
@@ -45,12 +47,17 @@ const NEW_CODE_COOLDOWN_MS = 30 * 1000;
 
 export type OtpRequestResult =
   | { status: "sent" }
-  // Fail-safe for the one truly unrecoverable case: no admin email on
-  // file anywhere to challenge against.
+  // Fail-safe for the one truly unrecoverable case: the account has no
+  // email address anywhere to challenge against.
   | { status: "skipped" }
   | { status: "cooldown"; retryAfterSeconds: number };
 
-export async function requestLoginOtp(userId: string): Promise<OtpRequestResult> {
+/**
+ * @param userId the account signing in
+ * @param accountEmail the address that account signs in with (Supabase
+ *   Auth), used when its profile has no email
+ */
+export async function requestLoginOtp(userId: string, accountEmail?: string | null): Promise<OtpRequestResult> {
   const supabase = createServiceClient();
 
   const { data: mostRecent } = await supabase
@@ -68,16 +75,16 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
     }
   }
 
-  // The OTP is delivered to the site's ADMIN contact info regardless of
-  // who's logging in.
-  const { data: admin } = await supabase
+  // The OTP goes to whoever is signing in, never to someone else's inbox.
+  const { data: profile } = await supabase
     .from("profiles")
     .select("email, phone")
-    .eq("is_admin", true)
-    .single();
+    .eq("id", userId)
+    .maybeSingle();
 
-  if (!admin?.email) {
-    console.warn("[otp] Admin profile has no email on file — nowhere to send a challenge. Skipping OTP.");
+  const toEmail = profile?.email?.trim() || accountEmail?.trim() || null;
+  if (!toEmail) {
+    console.warn("[otp] This account has no email address anywhere — nowhere to send a challenge. Skipping OTP.");
     return { status: "skipped" };
   }
 
@@ -110,7 +117,7 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
       `[otp] Email sending isn't configured (BREVO_API_KEY/BREVO_FROM_EMAIL) — dev fallback, your login code is: ${code} (expires in 5 minutes)`
     );
   } else {
-    const emailResult = await sendOtpEmail(admin.email, code);
+    const emailResult = await sendOtpEmail(toEmail, code);
     if (emailResult.error) console.error("[otp] email send failed:", emailResult.error);
     if (!emailResult.sent) {
       throw new Error(
@@ -119,8 +126,8 @@ export async function requestLoginOtp(userId: string): Promise<OtpRequestResult>
     }
   }
 
-  if (SMS_OTP_ENABLED && admin.phone) {
-    const smsResult = await sendOtpSms(admin.phone, code);
+  if (SMS_OTP_ENABLED && profile?.phone) {
+    const smsResult = await sendOtpSms(profile.phone, code);
     if (smsResult.error) console.error("[otp] sms send failed:", smsResult.error);
   }
 

@@ -48,6 +48,70 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.26.0",
+    date: "2026-12-22",
+    title: "Your switch for the sign-in code, a code for each admin, and sign-out when the tab closes",
+    simple: {
+      summary: [
+        "The emailed sign-in code (2FA) is your switch again, as it was before v1.25.1. It is off until you set ENABLE_ADMIN_2FA=true on Render and choose \"Save and deploy\"; remove it (and deploy again) to turn it off. Once this update is live, the code stays off until you set that.",
+        "When the code is on, every sign-in sends it to the person signing in, at their own email address: the one in Settings → Users, or else the address they sign in with. Before, every code went to the owner.",
+        "Every email from the website, the sign-in code included, shows \"Dipak Chatterjee\" as the sender and comes from mail@janatardipak.com, the address set on Render.",
+        "Closing the dashboard tab now signs you out. The browser asks first (\"Leave site?\"): choose Leave and you are signed out, or Cancel to stay. Opening the dashboard again then shows the sign-in page, with a note saying why.",
+        "Reloading the page asks the same question, because browsers can't tell a reload from closing the tab, but a reload keeps you signed in. With two dashboard tabs open, closing one keeps you signed in on the other. Following a link, the Sign out button and the 15-minute sign-out don't ask.",
+      ],
+      tutorial: [
+        "To turn the sign-in code on: first check that a test email arrives (Emails → Settings), because with the code on nobody can sign in while email isn't working. Then, on Render, add ENABLE_ADMIN_2FA with the value true and choose \"Save and deploy\".",
+        "To turn it off: delete ENABLE_ADMIN_2FA on Render, then \"Save and deploy\".",
+        "If you added DISABLE_ADMIN_2FA on Render, delete it: nothing reads it any more.",
+        "Check that each administrator's email address in Settings → Users is one they can read: that is where their code goes.",
+        "The \"Leave site?\" wording is the browser's own; websites can't change it. Browsers only show it after you have clicked or typed something on the page, and phones usually don't show it at all. You are signed out when the tab closes either way.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "v1.25.1 turned 2FA on in code (DISABLE_ADMIN_2FA as the only off switch) and kept the original owner-gatekeeping design, in which lib/otp-login.ts sent every code to the ADMIN profile's email whoever signed in. The owner asked for the manual ENABLE_ADMIN_2FA switch back and for each admin to receive their own code. Separately, closing the tab ended nothing: the admin_otp_session cookie lived out its 15 minutes, so reopening the dashboard within that time skipped the sign-in.",
+      changes: [
+        {
+          type: "changed",
+          text: "2FA is the owner's switch again: isAdmin2faRequired() is true only when ENABLE_ADMIN_2FA is \"true\" (spaces trimmed, any case). DISABLE_ADMIN_2FA is gone. .env.example lists ENABLE_ADMIN_2FA under Optional with what it does, and DISABLE_ADMIN_2FA under \"Delete from Render\".",
+          files: ["lib/feature-flags.ts", "tests/unit/feature-flags.test.ts", ".env.example", "docs/email-system.md", "app/admin/login/actions.ts", "app/admin/login/LoginForm.tsx", "proxy.ts"],
+        },
+        {
+          type: "changed",
+          text: "Each code goes to the account signing in: requestLoginOtp(userId, accountEmail) reads that user's own profile (.eq(\"id\", userId)), falling back to the Supabase Auth email the login action passes in. The owner's address is no longer used for anyone else's sign-in. The \"skipped\" fail-safe now means the account has no address anywhere. The SMS leg (off) uses the same profile's phone.",
+          files: ["lib/otp-login.ts", "app/admin/login/actions.ts", "tests/unit/otp-brevo.test.ts"],
+        },
+        {
+          type: "fixed",
+          text: "The login-code email's sender name falls back to \"Dipak Chatterjee\" when BREVO_FROM_EMAIL has no name part, as the outbox already did. Production already sends as \"Dipak Chatterjee\" <mail@janatardipak.com> (read-only check of email_messages.from_header); the examples in .env.example and docs/email-system.md now use that address.",
+          files: ["lib/notify/email.ts", ".env.example", "docs/email-system.md", "tests/unit/otp-brevo.test.ts"],
+        },
+        {
+          type: "added",
+          text: "Closing the tab signs out (lib/admin-tab-close.ts explains it). TabCloseGuard in the protected layout: a beforeunload prompt, skipped for a same-tab link click the page didn't handle itself, a native form post, and the dashboard's own sign-out and inactivity redirect (disarmTabCloseGuard()). On pagehide it beacons POST /api/admin/session-close, which re-signs admin_otp_session as an otp_closing token for at most 30 s (TAB_CLOSE_GRACE_SECONDS, never longer than the session had left), and tells other dashboard tabs over a BroadcastChannel. The next page load sends one heartbeat with a reason from PerformanceNavigationTiming.type: \"reload\" resumes a full 15-minute session; anything else (\"open\", including a back/forward-cache restore) ends a closing session (Supabase signOut, cookie deleted, 401 {ended: true}) and goes to /admin/login?signed_out=tab_closed, which shows a fixed notice. Other open tabs send a plain heartbeat 1.5 s later and keep the session.",
+          files: [
+            "components/admin/TabCloseGuard.tsx (new)",
+            "lib/admin-tab-close.ts (new)",
+            "app/api/admin/session-close/route.ts (new)",
+            "app/api/admin/heartbeat/route.ts",
+            "lib/otp-session.ts",
+            "app/admin/(protected)/layout.tsx",
+            "components/admin/SessionTimer.tsx",
+            "components/admin/SignOutButton.tsx",
+            "app/admin/login/page.tsx",
+            "app/admin/login/LoginForm.tsx",
+            "tests/unit/admin-tab-close.test.ts (new)",
+          ],
+        },
+        {
+          type: "security",
+          text: "otp_closing is a third signed token purpose: verifyOtpSessionToken() accepts it and reports closing: true (so proxy.ts and requireAdmin() honour the grace window), verifyPending2faToken() never accepts it, and a relabelled token fails the HMAC. The close route only shortens a session that is already valid and makes no Supabase call; with SameSite=Lax cookies, another site's POST arrives without them and does nothing. The login notice comes from a fixed list; nothing from the URL is shown.",
+          files: ["lib/otp-session.ts", "app/api/admin/session-close/route.ts (new)", "app/admin/login/page.tsx", "tests/unit/admin-tab-close.test.ts (new)"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.25.1",
     date: "2026-12-22",
     title: "Sign-in code by email on every sign-in, and a real 15-minute sign-out",
@@ -64,8 +128,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         "If a test email shows \"Brevo unauthorized: … unrecognised IP address\": in Render, open the web service → Connect → Outbound and copy every address range. In Brevo, click your name → Security → Authorized IPs, paste them one per line and save. Then press Retry on the message in Emails → Outbox.",
         "In Emails → Settings → Complaint emails, set the Notification recipient. Until it is set, the office isn't emailed about new complaints.",
         "When you change a setting on Render, choose \"Save and deploy\" (or deploy afterwards). A value saved with \"Save only\" doesn't reach the running site.",
-        "On Render, delete ENABLE_ADMIN_2FA if it is there: the sign-in code is now always on, and nothing reads it.",
-        "Emergency only: if Brevo ever can't deliver the codes and nobody can sign in, set DISABLE_ADMIN_2FA=true on Render with \"Save and deploy\". That turns the code off. Remove it as soon as email works again.",
+        "(Replaced in v1.26.0, where ENABLE_ADMIN_2FA is your switch again.) On Render, delete ENABLE_ADMIN_2FA if it is there: the sign-in code is now always on, and nothing reads it.",
+        "(Replaced in v1.26.0: DISABLE_ADMIN_2FA is no longer read.) Emergency only: if Brevo ever can't deliver the codes and nobody can sign in, set DISABLE_ADMIN_2FA=true on Render with \"Save and deploy\". That turns the code off. Remove it as soon as email works again.",
       ],
     },
     advanced: {

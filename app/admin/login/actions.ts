@@ -13,12 +13,14 @@
 //      rule) before it will even check the submitted code, and only
 //      grants the real admin_otp_session cookie on success.
 //
-// FEATURE_FLAGS.REQUIRE_OTP (lib/feature-flags.ts; on in code since
-// v1.25.1, off only with the emergency DISABLE_ADMIN_2FA=true) gates step 1 only:
+// FEATURE_FLAGS.REQUIRE_OTP (lib/feature-flags.ts: the owner's switch,
+// on only with ENABLE_ADMIN_2FA=true on Render) gates step 1 only:
 // when it's off, requestLoginOtp skips generating/sending a code
 // entirely and grants the admin_otp_session cookie immediately — the
 // "verified" result below already existed for the fail-safe case (no
-// admin email on file), so LoginForm.tsx needs no changes either way.
+// email address for the account anywhere), so LoginForm.tsx needs no
+// changes either way. When it's on, the code goes to the account that
+// is signing in (lib/otp-login.ts), on every sign-in.
 // verifyLoginOtp and everything in lib/otp-login.ts are untouched, so
 // flipping the flag back to true resumes the real challenge with no
 // other code changes.
@@ -48,7 +50,7 @@ import {
 
 export type RequestOtpResult =
   | { step: "otp_required" }
-  // Fail-safe only: the admin profile has no email on file at all, so
+  // Fail-safe only: the account has no email address anywhere, so
   // there's truly nowhere to send a challenge — see lib/otp-login.ts.
   | { step: "verified" }
   | { step: "cooldown"; retryAfterSeconds: number };
@@ -73,7 +75,7 @@ export async function requestLoginOtp(): Promise<RequestOtpResult> {
     return { step: "verified" };
   }
 
-  const result = await requestOtp(user.id);
+  const result = await requestOtp(user.id, user.email);
 
   if (result.status === "skipped") {
     await grantOtpSession(user.id);
