@@ -5,9 +5,34 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
-## [v1.25.0] - 2026-12-21
+## [v1.25.1] - 2026-12-22
 
-Brevo is now the site's only email provider: receipts, office notifications, reminders, New Message, Reply, test emails, the admin login code, delivery reports and (once switched on) the Inbox. The previous email provider's client, webhook route, signature check, received-mail download and settings are gone, and nothing falls back to them. Without `BREVO_API_KEY` and `BREVO_FROM_EMAIL` nothing is sent and the login code fails closed in production. Not deployed: it goes live after the privacy wording is approved and the cutover checklist in `docs/email-system.md` is followed. No migration.
+Admin 2FA (an emailed sign-in code) is on in code, and the dashboard's 15-minute inactivity sign-out is enforced by the server. Before, with 2FA off (the default), `proxy.ts` accepted any Supabase session, which lasts for days, so an admin who closed the tab was still signed in hours later; only the client-side countdown signed anyone out, and only while the tab stayed open. Also: a Render checklist in `.env.example`, and the Brevo "unrecognised IP address" fix in `docs/email-system.md`. No migration.
+
+### Fixed
+
+- **Inactivity sign-out** (`lib/admin-access.ts`, new; `proxy.ts`): the live `admin_otp_session` cookie (15 minutes, renewed by the heartbeat) is required for every dashboard page, with or without 2FA. `decideAdminRequest()` holds the rule; `proxy.ts` no longer branches on `FEATURE_FLAGS.REQUIRE_OTP`.
+  - Reproduced against the dev server with a fake Supabase: the old code answered 200 on `/admin` for a Supabase session with no or an expired dashboard cookie; the new code redirects to `/admin/login`, and still answers 200 for a live cookie.
+
+### Security
+
+- **Server actions and admin API routes** (`lib/admin-guard.ts`): `requireAdmin()`, `requireOwner()` and `requireProfile()` require the live dashboard session too (`SESSION_EXPIRED_MESSAGE`), so an old tab can't save after the sign-out, and with 2FA on nothing can be saved before the code is entered.
+- **New sessions need a recent password** (`app/admin/login/actions.ts`): `requestLoginOtp()` checks the access token's `amr` claim (`isRecentPasswordSignIn()`, 10 minutes). When the token doesn't say, it proceeds as before rather than lock admins out.
+- **2FA on in code** (`lib/feature-flags.ts`): `isAdmin2faRequired()` is true unless `DISABLE_ADMIN_2FA` is exactly `true` (emergency switch, for when Brevo can't deliver codes). `ENABLE_ADMIN_2FA` is no longer read, so a leftover `false` on Render can't keep it off. Turned on after a test email was accepted by Brevo (09:16 IST). By design the code still goes to the ADMIN (owner) profile's email whoever signs in (`lib/otp-login.ts`).
+
+### Changed
+
+- `.env.example`: a Render checklist (required, email, scheduler, optional, delete, settings that live in the dashboard), where each value comes from, how to check it (webhook and cron routes answer 404 when unset, 401 when set), and "Save and deploy".
+- `docs/email-system.md`: Brevo's Authorized IPs (authorize Render's outbound ranges, then Retry); Status table updated (live since 22 Dec, migration complete, `BREVO_*` and `CRON_SECRET` set, no notification recipient, scheduler never run).
+- `AGENTS.md`: heading level, as rewritten by `next dev`.
+
+### Verification
+
+- `npm test` 223/223 (8 new in `tests/unit/admin-access.test.ts`, 3 in `tests/unit/feature-flags.test.ts`), `tsc --noEmit`, `eslint`, `next build`; the dev-server check above.
+
+## [v1.25.0] - 2026-12-22
+
+Brevo is now the site's only email provider: receipts, office notifications, reminders, New Message, Reply, test emails, the admin login code, delivery reports and (once switched on) the Inbox. The previous email provider's client, webhook route, signature check, received-mail download and settings are gone, and nothing falls back to them. Without `BREVO_API_KEY` and `BREVO_FROM_EMAIL` nothing is sent and the login code fails closed in production. Released 2026-12-22 (live 08:32 IST). No migration.
 
 ### Added
 
@@ -24,7 +49,7 @@ Brevo is now the site's only email provider: receipts, office notifications, rem
 - **Login code:** sent through `getSender()`; fails closed as before. `NEW_CODE_COOLDOWN_MS`; the verify screen's button reads "Send a new code".
 - **Admin pages:** Settings, Inbox, Sent, Outbox and the message pages show Brevo only; older messages read "Accepted by the previous email provider".
 - **Docs:** `docs/email-system.md` rewritten for Brevo only, with a cutover checklist, the inbound token check and retiring the previous provider. `.env.example` lists only the `BREVO_*` email variables. Older changelog entries, the stored SEO audit report and the email migration's comments use neutral wording.
-- **Privacy notice:** wording that names Brevo for sending and receiving is drafted; it needs Mr. Dipak's approval before it is published.
+- **Privacy notice:** names Brevo for sending and receiving.
 
 ### Security
 

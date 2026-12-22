@@ -13,7 +13,8 @@
 //      rule) before it will even check the submitted code, and only
 //      grants the real admin_otp_session cookie on success.
 //
-// FEATURE_FLAGS.REQUIRE_OTP (lib/feature-flags.ts) gates step 1 only:
+// FEATURE_FLAGS.REQUIRE_OTP (lib/feature-flags.ts; on in code since
+// v1.25.1, off only with the emergency DISABLE_ADMIN_2FA=true) gates step 1 only:
 // when it's off, requestLoginOtp skips generating/sending a code
 // entirely and grants the admin_otp_session cookie immediately — the
 // "verified" result below already existed for the fail-safe case (no
@@ -21,12 +22,18 @@
 // verifyLoginOtp and everything in lib/otp-login.ts are untouched, so
 // flipping the flag back to true resumes the real challenge with no
 // other code changes.
+//
+// Either way, the dashboard session this grants is the 15-minute
+// inactivity window (lib/admin-access.ts). requestLoginOtp() only starts
+// one right after a password sign-in: a Supabase session left over from
+// hours ago can't call it to skip the password.
 
 "use server";
 
 import { cookies } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { FEATURE_FLAGS } from "@/lib/feature-flags";
+import { isRecentPasswordSignIn } from "@/lib/admin-access";
 import { requestLoginOtp as requestOtp, verifyLoginOtp as verifyOtp } from "@/lib/otp-login";
 import {
   OTP_SESSION_COOKIE,
@@ -52,6 +59,14 @@ export async function requestLoginOtp(): Promise<RequestOtpResult> {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Not signed in.");
+
+  // The login form calls this seconds after signInWithPassword(). The
+  // access token's amr claim says when the password was entered; when it
+  // doesn't say (null), keep going rather than lock admins out.
+  const { data: claimsData } = await supabase.auth.getClaims().catch(() => ({ data: null }));
+  if (isRecentPasswordSignIn(claimsData?.claims, Date.now()) === false) {
+    throw new Error("Please sign in with your password again.");
+  }
 
   if (!FEATURE_FLAGS.REQUIRE_OTP) {
     await grantOtpSession(user.id);

@@ -7,7 +7,8 @@
 // the "verified" step, which grants the real dashboard session right
 // away. That happens both as a fail-safe (no admin email on file
 // anywhere to challenge against — see lib/otp-login.ts) and, currently,
-// whenever FEATURE_FLAGS.REQUIRE_OTP is off (lib/feature-flags.ts).
+// whenever FEATURE_FLAGS.REQUIRE_OTP is off (lib/feature-flags.ts: only
+// with the emergency DISABLE_ADMIN_2FA=true since v1.25.1).
 
 "use client";
 

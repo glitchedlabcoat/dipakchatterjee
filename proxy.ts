@@ -13,33 +13,35 @@
 //      this holds site-wide with no exceptions.
 //
 //   2. Admin auth gate, /admin/* (and /dashboard/*, reserved for the
-//      same protected area) only: refresh the Supabase session and,
-//      when FEATURE_FLAGS.REQUIRE_OTP is on, also require a valid,
-//      non-expired OTP session cookie (see lib/otp-session.ts) — the
-//      second factor completed at login. A visitor with neither goes
-//      to /admin/login; one who's passed the password check but not
-//      yet the OTP (the admin_pending_2fa cookie, set right after
-//      password verification — see app/admin/login/actions.ts) goes to
-//      /admin/verify-otp instead, so a stuck step 1 doesn't look like a
-//      failed login. A fully verified admin is redirected away from
-//      both /admin/login and /admin/verify-otp. Scoped to these
-//      prefixes so public pages never pay for an extra Supabase auth
-//      round trip.
+//      same protected area) only: refresh the Supabase session and
+//      require a live dashboard session, the signed admin_otp_session
+//      cookie (lib/otp-session.ts). It lasts 15 minutes and the
+//      heartbeat renews it while the admin is active, so it is the
+//      15-minute inactivity sign-out. The rule itself is
+//      decideAdminRequest() in lib/admin-access.ts. A visitor without
+//      one goes to /admin/login; one who's passed the password check
+//      but not yet the 2FA code (the admin_pending_2fa cookie, set
+//      right after password verification — see
+//      app/admin/login/actions.ts) goes to /admin/verify-otp instead,
+//      so a stuck step 1 doesn't look like a failed login. A signed-in
+//      admin is redirected away from both /admin/login and
+//      /admin/verify-otp. Scoped to these prefixes so public pages
+//      never pay for an extra Supabase auth round trip.
 //
-//      With the flag off, a Supabase session alone counts as verified
-//      — no cookie is checked — so a successful login goes straight to
-//      /admin and /admin/verify-otp is simply never reached
-//      (requestLoginOtp() skips issuing the pending-2FA cookie in that
-//      case too, see app/admin/login/actions.ts). Nothing here deletes
-//      the OTP gate, it's just short-circuited: flip the flag back on
-//      and this file's logic reverts with no further changes.
+//      This holds whether 2FA (lib/feature-flags.ts; on in code since
+//      v1.25.1) is on or off: with it off (the emergency
+//      DISABLE_ADMIN_2FA=true), requestLoginOtp() grants the dashboard
+//      session straight after the password, and /admin/verify-otp is
+//      never reached.
+//      Until v1.25.1 a Supabase session alone counted as signed in
+//      with 2FA off; Supabase sessions last for days, so admins were
+//      still signed in when they came back hours later.
 //
 // A Server Action invoked from a client component on one of these
 // pages (e.g. LoginForm.tsx's requestLoginOtp()) POSTs back to that
-// same page's own URL — so, with the flag off, the instant the
-// client's own signInWithPassword() call has set the Supabase session
-// cookie, that very next POST to /admin/login already looks
-// "verified" to the check above. Substituting a redirect Response for
+// same page's own URL — so the instant requestLoginOtp() grants the
+// dashboard session, that page already looks "signed in" to the check
+// above. Substituting a redirect Response for
 // a Server Action's own request corrupts Next's action-response
 // protocol (it isn't the encoded result the client's fetch is
 // expecting) and surfaces to the browser as a bare "Failed to fetch" —
@@ -57,7 +59,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/utils/supabase/middleware";
-import { FEATURE_FLAGS } from "@/lib/feature-flags";
+import { decideAdminRequest } from "@/lib/admin-access";
 import {
   OTP_SESSION_COOKIE,
   PENDING_2FA_COOKIE,
@@ -165,40 +167,22 @@ export async function proxy(request: NextRequest) {
 
     // Both cookies are bound to whichever user set them — a stale
     // cookie from a previous account (or a signed session for a user
-    // who's since signed out) doesn't count for either.
+    // who's since signed out) doesn't count for either. Expired ones
+    // verify as null.
     const otpSession = verifyOtpSessionToken(request.cookies.get(OTP_SESSION_COOKIE)?.value);
-    const isOtpVerified = FEATURE_FLAGS.REQUIRE_OTP
-      ? Boolean(user && otpSession && otpSession.userId === user.id)
-      : Boolean(user);
-
     const pending2fa = verifyPending2faToken(request.cookies.get(PENDING_2FA_COOKIE)?.value);
-    const isPending2fa = Boolean(user && pending2fa && pending2fa.userId === user.id);
 
-    if (isServerAction) {
-      // Let it through as-is; requireAdmin()/requireOwner() (and the
-      // OTP actions' own checks) are the real authorization boundary
-      // for actions, independent of this gate.
-    } else if (isVerifyOtpRoute) {
-      if (isOtpVerified) {
-        response = NextResponse.redirect(new URL("/admin", request.url));
-      } else if (!isPending2fa) {
-        // Can't verify a code without having completed the password
-        // step first — nothing to check against.
-        response = NextResponse.redirect(new URL("/admin/login", request.url));
-      }
-    } else if (isLoginRoute) {
-      if (isOtpVerified) {
-        response = NextResponse.redirect(new URL("/admin", request.url));
-      }
-      // Otherwise let /admin/login render even with a pending 2FA
-      // cookie present — re-submitting credentials there is how a
-      // stuck step 1 gets a fresh code.
-    } else if (!isOtpVerified) {
-      // Every other /admin (and /dashboard) route requires a verified
-      // session. Mid-2FA goes back to the OTP prompt rather than the
-      // credentials form.
-      response = NextResponse.redirect(new URL(isPending2fa ? "/admin/verify-otp" : "/admin/login", request.url));
-    }
+    // Server actions are never redirected (see the header):
+    // requireAdmin()/requireOwner() (and the login actions' own checks)
+    // are the authorization boundary for actions.
+    const target = decideAdminRequest({
+      userId: user?.id ?? null,
+      sessionUserId: otpSession?.userId ?? null,
+      pendingUserId: pending2fa?.userId ?? null,
+      route: isLoginRoute ? "login" : isVerifyOtpRoute ? "verify" : "protected",
+      isServerAction,
+    });
+    if (target) response = NextResponse.redirect(new URL(target, request.url));
   }
 
   response.headers.set("Content-Security-Policy", csp);

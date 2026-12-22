@@ -1,6 +1,6 @@
 # Email system: setup and operations
 
-How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, 2026-12-21 for Brevo, and 2026-12-21 again when Brevo became the only email provider. Secrets are never written here, only their names.
+How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, 2026-12-21 for Brevo, 2026-12-21 again when Brevo became the only email provider, and 2026-12-22 after the first live send (Brevo's IP blocking). Secrets are never written here, only their names.
 
 ## Email provider: Brevo (the only one)
 
@@ -21,14 +21,15 @@ Every email the site sends and receives goes through **Brevo**. There is no seco
 
 The result: a receipt is never sent twice because of a timeout; at worst it waits for a person to decide.
 
-**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. Because login needs Brevo, unsetting `BREVO_API_KEY` in production also stops administrators from signing in.
+**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. Because login needs Brevo, unsetting `BREVO_API_KEY` in production also stops administrators from signing in. 2FA is on in code since v1.25.1 (`lib/feature-flags.ts`), and the code goes to the ADMIN (owner) profile's email whoever signs in (`lib/otp-login.ts`). **If Brevo can't deliver codes and nobody can sign in:** set `DISABLE_ADMIN_2FA=true` on Render with Save and deploy (the password alone then signs in), fix Brevo, then remove it. `ENABLE_ADMIN_2FA` is no longer read.
 
 **Messages from before the switch.** Queued messages that were never tried go out through Brevo. Messages the previous email provider already tried are not re-sent automatically, because it may have delivered them; they show as failed with that explanation. Messages it accepted keep their last status (delivery reports from it are no longer received), and the dashboard describes them as "Accepted by the previous email provider", never by its name.
 
 ### Setting up Brevo (owner; needs Brevo access)
 
 1. **Domain.** Authenticate `janatardipak.com` in Brevo (senders and domains), and add the sender address used in `BREVO_FROM_EMAIL` as a Brevo sender. Brevo shows DKIM/DMARC records to add at Hostinger; that is a DNS change, not done here.
-2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <office@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. If Brevo's "Authorised IPs" blocking is on, Render's outbound IPs must be listed, or every send (and every login code) is refused.
+2. **API key.** Create a key in Brevo (SMTP & API → API keys). Set `BREVO_API_KEY` and `BREVO_FROM_EMAIL` (e.g. `Dipak Chatterjee <office@janatardipak.com>`) on Render. Never paste the key into chat, the repo or the admin UI. On Render, save with **Save and deploy** (or deploy afterwards): a value saved with "Save only" doesn't reach the running site.
+   - **Authorized IPs.** If Brevo's "Block unknown IP addresses" is on, every call from an address not on its list is refused: the Outbox shows *Brevo unauthorized: We have detected you are using an unrecognised IP address …*, and login codes fail the same way. Render sends from shared address ranges per region, and the server's address can change within them. So authorize the ranges, not one address: in Render, open the service → **Connect** → **Outbound** and copy every range; in Brevo, click your name → **Security** → **Authorized IPs** and paste them, one per line (ranges written like `203.0.113.0/24` are accepted). Then press **Retry** on the refused messages. Render last changed these ranges in late 2025, announced about a month ahead. The alternative, turning off blocking for API keys, leaves the key as the only protection.
 3. **Delivery reports.** Generate a token (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`), set it on Render as `BREVO_WEBHOOK_TOKEN`, and create the webhook with Brevo's API. Run this from your own terminal with the key and token in environment variables, so neither is typed into a file:
 
    ```sh
@@ -160,11 +161,13 @@ Every email is first written to `email_messages` (an outbox), then sent through 
 | | Status |
 |---|---|
 | Code for A–E | Done, Brevo only. Type-check, lint and build pass; unit tests with Brevo and Supabase mocked; the migration tested on a disposable Postgres (PGlite). |
-| Tested against real Brevo, Supabase or DNS | **No.** Nothing real has been sent or changed by us. |
-| Database migration | Applied in production on 2026-10-18, but from the **2026-10-17 draft** of the file: a read-only check found `email_messages.queued_at`/`trashed_at`/`trashed_by` and `email_inbound.trashed_at`/`trashed_by` missing. Re-run the current file (Step 1); it is written to upgrade exactly that state. |
-| Render environment variables | `CRON_SECRET` and the previous email provider's variables were set on 2026-10-18. `BREVO_*`: **not set yet**; the owner sets them before the Brevo-only version is deployed (see "Cutover to Brevo only"). |
-| Brevo | Sending, delivery reports and receiving ready and tested with mocks (2026-12-21). **Nothing sent or received through Brevo yet**; webhooks not created; no receiving subdomain or MX records. |
-| Scheduler | **Not set up.** Needs Supabase access and a choice of option (Step 5). |
+| Live | The Brevo-only version (v1.25.0) has been live since 2026-12-22, 08:32 IST. |
+| Tested against real Brevo | The first test email (2026-12-22) reached Brevo and was refused: "unrecognised IP address". It needs Render's outbound ranges in Brevo's Authorized IPs (see "Setting up Brevo", step 2), then Retry. Before that, no email had ever been queued in production. |
+| Database migration | Complete in production: a read-only check on 2026-12-22 found every column the code uses, including `queued_at`, `trashed_at` and `trashed_by`. |
+| Render environment variables | `BREVO_API_KEY` and `BREVO_FROM_EMAIL` are set (the test email reached Brevo). `BREVO_WEBHOOK_TOKEN` and `CRON_SECRET` are set (both routes answer 401, checked 2026-12-22). The previous email provider's variables can be removed. Checklist: `.env.example`. |
+| Brevo | Delivery webhook: not confirmed. Receiving: no subdomain or MX records yet; `BREVO_INBOUND_ENABLED` unset. |
+| Settings | No notification recipient saved (checked 2026-12-22), so new-complaint notifications are skipped until one is set in Settings. |
+| Scheduler | **Not set up**: `email_settings.scheduler_last_run_at` is empty (never run, checked 2026-12-22). Needs a choice of option (Step 5). |
 
 Without the migration, the site keeps working as before:
 - complaints save without the email address;
@@ -187,6 +190,8 @@ File: `supabase/migrations/20261017000000_email_system.sql` (one file covers eve
 Before running it, check that the live `complaints` table looks like the repo's (`types/database.types.ts` is hand-maintained, so it may not match). After it runs, regenerating types should produce the same shapes that were added by hand.
 
 ## Step 2: environment variables (Render dashboard → Environment)
+
+`.env.example` has the full checklist for every setting, with where each value comes from and how to check it. On Render, save with **Save and deploy** (or deploy afterwards): the running site only sees values that existed when it started.
 
 | Name | Purpose |
 |---|---|

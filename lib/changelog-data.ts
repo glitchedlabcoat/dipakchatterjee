@@ -48,8 +48,61 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.25.1",
+    date: "2026-12-22",
+    title: "Sign-in code by email on every sign-in, and a real 15-minute sign-out",
+    simple: {
+      summary: [
+        "Signing in to the dashboard now always asks for a 6-digit code after the password. The code is emailed (through Brevo) to the owner's email address, also when another administrator signs in: the owner passes it on. It is valid for 5 minutes, and \"Send a new code\" asks for another.",
+        "The dashboard now signs an administrator out after 15 minutes without a click or key press, even if the tab was closed or the computer was off. Before, coming back hours later could still land you inside the dashboard: the 15-minute countdown only worked while the tab stayed open.",
+        "After signing out, a page left open can no longer save changes: it asks you to sign in again.",
+        "Starting a new session needs the password again. A sign-in left over from earlier can't be reused to get back in without it.",
+        "Nothing changes while you work: every click or key press restarts the 15 minutes, as before, and the countdown at the top right still shows the time left.",
+        "The settings guide for Render (.env.example) is now a checklist: which settings the site needs, where each value comes from, and how to check it's working. The email guide explains the Brevo \"unrecognised IP address\" refusal and how to fix it.",
+      ],
+      tutorial: [
+        "If a test email shows \"Brevo unauthorized: … unrecognised IP address\": in Render, open the web service → Connect → Outbound and copy every address range. In Brevo, click your name → Security → Authorized IPs, paste them one per line and save. Then press Retry on the message in Emails → Outbox.",
+        "In Emails → Settings → Complaint emails, set the Notification recipient. Until it is set, the office isn't emailed about new complaints.",
+        "When you change a setting on Render, choose \"Save and deploy\" (or deploy afterwards). A value saved with \"Save only\" doesn't reach the running site.",
+        "On Render, delete ENABLE_ADMIN_2FA if it is there: the sign-in code is now always on, and nothing reads it.",
+        "Emergency only: if Brevo ever can't deliver the codes and nobody can sign in, set DISABLE_ADMIN_2FA=true on Render with \"Save and deploy\". That turns the code off. Remove it as soon as email works again.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "The 15-minute dashboard session is the signed admin_otp_session cookie (lib/otp-session.ts), renewed by the heartbeat. proxy.ts only checked it when ENABLE_ADMIN_2FA was \"true\"; with 2FA off (the default) it accepted any Supabase session, and Supabase sessions last for days and refresh themselves. The only remaining enforcement was the client-side SessionTimer, which can't run in a closed tab or a sleeping computer; on return, the page loaded and the timer started a fresh 15 minutes. Separately, requireAdmin()/requireOwner()/requireProfile() checked only the Supabase session, so server actions from an old tab kept working after the timeout even with 2FA on, and requestLoginOtp() would grant a new dashboard session to any live Supabase session without the password. Reproduced against the dev server with a fake Supabase: with the old code, /admin answered 200 for a Supabase session with no or an expired dashboard cookie.",
+      changes: [
+        {
+          type: "fixed",
+          text: "The dashboard session is required whether 2FA is on or off. lib/admin-access.ts (new, pure): hasActiveAdminSession() and decideAdminRequest() hold the gate's rule (live admin_otp_session cookie for the same user; mid-2FA to /admin/verify-otp; signed-in admins away from the login and code pages; server actions never redirected). proxy.ts uses it instead of its inline FEATURE_FLAGS branch. Checked against the dev server: no or expired cookie → 307 /admin/login (also for deep links); live cookie → 200; login page with a live cookie → /admin.",
+          files: ["lib/admin-access.ts (new)", "proxy.ts", "lib/feature-flags.ts", "tests/unit/admin-access.test.ts (new)"],
+        },
+        {
+          type: "security",
+          text: "Server actions and admin API routes require the live dashboard session too: requireAdmin(), requireOwner() and requireProfile() check admin_otp_session after the Supabase user and throw SESSION_EXPIRED_MESSAGE when it has lapsed, so an old tab can't save after the inactivity sign-out (or, with 2FA on, before the code was entered).",
+          files: ["lib/admin-guard.ts"],
+        },
+        {
+          type: "security",
+          text: "requestLoginOtp() starts a dashboard session only after a recent password sign-in: isRecentPasswordSignIn() reads the access token's amr claim (getClaims()) and refuses when the last password entry is older than 10 minutes (PASSWORD_SIGN_IN_MAX_AGE_MS). When the token doesn't say (no claims, or the string form of amr), it returns null and sign-in proceeds as before, so a format change can't lock admins out.",
+          files: ["lib/admin-access.ts (new)", "app/admin/login/actions.ts", "tests/unit/admin-access.test.ts (new)"],
+        },
+        {
+          type: "changed",
+          text: ".env.example reworked as a Render checklist (required, email, scheduler, optional, delete, and the settings that live in the dashboard instead), with where each value comes from, how to check it from outside (webhook and cron routes answer 404 when unset, 401 when set), and the \"Save and deploy\" rule. docs/email-system.md: Brevo's Authorized IPs (authorize Render's outbound ranges from Connect → Outbound, then Retry), and the Status table brought up to date (live since 22 Dec, migration complete, BREVO_* and CRON_SECRET set, no notification recipient, scheduler never run).",
+          files: [".env.example", "docs/email-system.md", "AGENTS.md (heading level, rewritten by next dev)"],
+        },
+        {
+          type: "security",
+          text: "Admin 2FA is on in code: lib/feature-flags.ts isAdmin2faRequired() is true unless DISABLE_ADMIN_2FA is exactly \"true\" (an emergency switch for when Brevo can't deliver codes). ENABLE_ADMIN_2FA is no longer read, so a leftover \"false\" on Render can't keep it off. Turned on after a test email was accepted by Brevo (09:16 IST, once Render's outbound ranges were in Brevo's Authorized IPs). Unchanged by design: the code goes to the ADMIN (owner) profile's email whoever signs in (lib/otp-login.ts); both profiles have an email.",
+          files: ["lib/feature-flags.ts", "tests/unit/feature-flags.test.ts (new)", ".env.example", "app/admin/login/actions.ts", "app/admin/login/LoginForm.tsx", "proxy.ts", "lib/admin-access.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.25.0",
-    date: "2026-12-21",
+    date: "2026-12-22",
     title: "Brevo is now the website's only email service",
     simple: {
       summary: [
@@ -62,10 +115,10 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         "The sending limits stay the same.",
       ],
       tutorial: [
-        "This version is not live yet. It goes live only after Mr. Dipak approves the privacy notice wording that names Brevo.",
-        "Before it goes live: set BREVO_API_KEY, BREVO_FROM_EMAIL and BREVO_WEBHOOK_TOKEN on Render, then check that a test email (Emails → Settings) and the sign-in code arrive. The version that is live now already uses Brevo once its key is set.",
-        "Wait until nothing is queued or being sent in Outbox and Settings → System email history, then deploy.",
-        "After it goes live, check the test email and sign-in code again, then remove the previous provider's settings from Render (steps in docs/email-system.md, \"Cutover to Brevo only\").",
+        "Live since 22 December 2026, 08:32. The privacy notice now names Brevo for sending and receiving email.",
+        "Check that BREVO_API_KEY, BREVO_FROM_EMAIL and BREVO_WEBHOOK_TOKEN are set on Render (the checklist is in .env.example) and that a test email (Emails → Settings) arrives.",
+        "In Outbox and Settings → System email history, check any message marked \"Not sent automatically\" or \"Outcome unknown\" before pressing Retry.",
+        "Then remove the previous provider's settings from Render (steps in docs/email-system.md, \"Retiring the previous email provider\").",
         "To receive email in the Inbox, follow \"Receiving through Brevo\" in docs/email-system.md, including the token check before switching receiving on.",
       ],
     },
@@ -126,7 +179,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "changed",
-          text: "Docs and wording: docs/email-system.md rewritten for Brevo only (cutover checklist, inbound token check, retiring the previous provider); .env.example lists only the BREVO_* variables for email; older changelog entries, the stored SEO audit report and the email migration's comments describe the previous email provider in neutral words. Privacy wording that names Brevo for sending and receiving is drafted and must be approved before it is published.",
+          text: "Docs and wording: docs/email-system.md rewritten for Brevo only (cutover checklist, inbound token check, retiring the previous provider); .env.example lists only the BREVO_* variables for email; older changelog entries, the stored SEO audit report and the email migration's comments describe the previous email provider in neutral words. The privacy notice names Brevo for sending and receiving.",
           files: ["docs/email-system.md", ".env.example", "lib/changelog-data.ts", "CHANGELOG.md", "CHANGELOG.txt", "lib/reports/documents/seo-audit-2026-12-18.ts", "supabase/migrations/20261017000000_email_system.sql", "tests/unit/reports.test.ts"],
         },
       ],

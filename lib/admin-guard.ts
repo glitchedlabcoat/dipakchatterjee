@@ -13,8 +13,26 @@
 // owner-only. See the redefined is_admin() SQL function
 // (supabase/migrations/20260917000000_simplify_to_two_tier_roles.sql)
 // for the database-side half of this same split.
+//
+// All three also require a live dashboard session: the signed
+// admin_otp_session cookie (lib/otp-session.ts), which ends after 15
+// minutes without activity. A Supabase sign-in lasts for days, so an old
+// tab must not keep saving changes after the inactivity sign-out
+// (lib/admin-access.ts). Until v1.25.1 actions checked the Supabase
+// sign-in only.
 
+import { cookies } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
+import { hasActiveAdminSession } from "@/lib/admin-access";
+import { OTP_SESSION_COOKIE, verifyOtpSessionToken } from "@/lib/otp-session";
+
+export const SESSION_EXPIRED_MESSAGE = "Your session ended after 15 minutes without activity. Please sign in again.";
+
+async function requireDashboardSession(userId: string) {
+  const cookieStore = await cookies();
+  const session = verifyOtpSessionToken(cookieStore.get(OTP_SESSION_COOKIE)?.value);
+  if (!hasActiveAdminSession(userId, session?.userId ?? null)) throw new Error(SESSION_EXPIRED_MESSAGE);
+}
 
 export async function requireAdmin() {
   const supabase = await createClient();
@@ -24,6 +42,7 @@ export async function requireAdmin() {
   } = await supabase.auth.getUser();
 
   if (!user) throw new Error("Unauthorized");
+  await requireDashboardSession(user.id);
 
   const { data: profile } = await supabase.from("profiles").select("id").eq("id", user.id).single();
 
@@ -46,6 +65,7 @@ export async function requireOwner() {
   } = await supabase.auth.getUser();
 
   if (!user) throw new Error("Unauthorized");
+  await requireDashboardSession(user.id);
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -72,6 +92,7 @@ export async function requireProfile() {
   } = await supabase.auth.getUser();
 
   if (!user) throw new Error("Unauthorized");
+  await requireDashboardSession(user.id);
 
   const { data: profile } = await supabase
     .from("profiles")
