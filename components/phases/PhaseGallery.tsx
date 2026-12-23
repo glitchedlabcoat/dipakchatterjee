@@ -81,6 +81,8 @@ function PhaseGrid({ photos }: { photos: PhasePhoto[] }) {
             <img
               src={photo.url}
               alt={photo.caption || ""}
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
             <span className="absolute inset-0 bg-navy-900/0 group-hover:bg-navy-900/30 transition-colors flex items-center justify-center">

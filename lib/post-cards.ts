@@ -2,7 +2,7 @@
 //
 // Shared by the public archive (/notable-works), its "View More" endpoint
 // (app/api/posts/route.ts) and the button's client state
-// (components/posts/NotableWorksArchive.tsx): the batch size, the bounded
+// (components/posts/NotableWorksArchive.tsx): the batch size, the strict
 // page parsers, and the slim card shape sent to the browser. Cards are
 // built on the server, date label included, so the first batch and every
 // appended batch render identically (formatPostDate uses the server's
@@ -43,10 +43,40 @@ export function excerpt(body: string) {
   return `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
 }
 
-/** The archive page's own ?page=: anything unparseable is page 1, and it never goes past ARCHIVE_MAX_PAGE. */
-export function parseArchivePage(value: string | null | undefined): number {
-  const n = Number.parseInt(value ?? "1", 10) || 1;
-  return Math.min(Math.max(n, 1), ARCHIVE_MAX_PAGE);
+// --- /notable-works?page= ---------------------------------------------------
+//
+// Every archive page has exactly one URL, so search engines index each
+// page once under its own canonical (app/(site)/notable-works/page.tsx).
+// Page 1 is /notable-works itself: ?page=1 and anything malformed (0, -3,
+// abc, 2.5, 01, a repeated ?page=) redirect there. A well-formed page past
+// the last one is a real 404. This replaced the lenient parser of v1.15.0,
+// which served page 1 (or an empty page) with a 200 for any value.
+
+export type ArchiveRequest = { kind: "page"; page: number } | { kind: "redirect"; to: string } | { kind: "notFound" };
+
+/** Step 1, before any query: what the raw ?page= asks for. */
+export function parseArchiveRequest(value: string | string[] | undefined): ArchiveRequest {
+  if (value === undefined) return { kind: "page", page: 1 };
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value) || value === "1") {
+    return { kind: "redirect", to: archivePageHref(1) };
+  }
+  const page = Number(value);
+  return page <= ARCHIVE_MAX_PAGE ? { kind: "page", page } : { kind: "notFound" };
+}
+
+/** The last archive page for `total` published posts; page 1 exists even when there are none. */
+export function archiveLastPage(total: number): number {
+  return Math.max(1, Math.ceil(total / ARCHIVE_PAGE_SIZE));
+}
+
+/**
+ * Step 2, once the post count is known. `total` is null when it couldn't be
+ * read (Supabase unreachable): the page then stands, so an outage never
+ * shows valid pages to Google as gone.
+ */
+export function checkArchiveRange(page: number, total: number | null): ArchiveRequest {
+  if (total === null || page <= archiveLastPage(total)) return { kind: "page", page };
+  return { kind: "notFound" };
 }
 
 /** The API's ?page=: a plain positive integer up to ARCHIVE_MAX_PAGE, or null (rejected with a 400). */

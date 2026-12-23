@@ -41,6 +41,31 @@ export default function PublicLifeGallery({
   const [dragPx, setDragPx] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [dragWidth, setDragWidth] = useState(1);
+  // Every slide is loading="lazy", so the server sends no preload for any
+  // of them and nothing loads until the gallery nears the screen. But the
+  // slides wait side by side, clipped by this container, so a lazy slide
+  // may not start loading until it is already sliding in. Once the gallery
+  // is near the viewport, the slides either side of the current one switch
+  // to eager, so the next (or previous) slide is ready before it arrives.
+  const [nearViewport, setNearViewport] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    // Without IntersectionObserver the slides simply stay lazy and load as
+    // they come into view.
+    if (!el || nearViewport || media.length <= 1 || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "600px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nearViewport, media.length]);
 
   useEffect(() => {
     if (paused || dragging || media.length <= 1 || !intervalMs) return;
@@ -114,7 +139,7 @@ export default function PublicLifeGallery({
           transition: dragging ? "none" : SLIDE_TRANSITION,
         }}
       >
-        {media.map((item) => (
+        {media.map((item, i) => (
           <div key={item.id} className="relative h-full w-full shrink-0">
             {item.kind === "video" ? (
               <video
@@ -129,6 +154,13 @@ export default function PublicLifeGallery({
               <img
                 src={item.public_url}
                 alt={item.title ?? item.caption ?? ""}
+                loading={
+                  nearViewport &&
+                  (i === (index + 1) % media.length || i === (index - 1 + media.length) % media.length)
+                    ? "eager"
+                    : "lazy"
+                }
+                decoding="async"
                 className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                 draggable={false}
               />

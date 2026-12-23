@@ -28,13 +28,26 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getSiteSettings } from "@/lib/queries/settings";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import type { SiteSettings } from "@/types/domain";
 
-export const metadata: Metadata = {
-  title: "Privacy & Copyright",
-  description: "How this site handles complaint submissions, third-party content, and copyright notices.",
-  alternates: { canonical: "/privacy" },
-};
+const TITLE = "Privacy & Copyright";
+const DESCRIPTION = "How this site handles complaint submissions, third-party content, and copyright notices.";
+
+// generateMetadata rather than a static object only because the Open Graph
+// card repeats the site name and default image from Settings.
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: TITLE,
+    description: DESCRIPTION,
+    alternates: { canonical: "/privacy" },
+    openGraph: pageOpenGraph(siteSocial(await getSiteSettings()), {
+      path: "/privacy",
+      title: TITLE,
+      description: DESCRIPTION,
+    }),
+  };
+}
 
 const DEFAULT_CONTACT_EMAIL = "dipak.chatterjee304@gmail.com";
 const DEFAULT_RETENTION_DAYS = 7;

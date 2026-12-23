@@ -130,10 +130,15 @@ export default function SiteHeader({
         <Link href="/" onClick={(e) => handleAnchorClick(e, "/")} className="flex items-center gap-3 min-w-0">
           <span className="w-9 h-9 md:w-10 md:h-10 rounded-full overflow-hidden shrink-0 border border-line bg-[var(--theme-primary)]/10 flex items-center justify-center">
             {avatarUrl ? (
+              // fetchPriority="low": a 40px badge, still loaded at once (not
+              // lazy), but React then sends no preload for it, so on the
+              // homepage the hero is the only preloaded image and gets the
+              // bandwidth first.
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={avatarUrl}
                 alt=""
+                fetchPriority="low"
                 className="w-full h-full object-cover"
                 onError={(e) => {
                   // Broken/expired storage URL: fall back to the "DC"

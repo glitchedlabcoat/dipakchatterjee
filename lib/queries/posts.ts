@@ -69,6 +69,44 @@ export async function getPostsListOrEmpty(args: { page: number; pageSize: number
   }
 }
 
+// PostgREST returns at most 1,000 rows per request by default, so the
+// sitemap's read goes in pages of this size until a short page.
+const SITEMAP_BATCH = 1000;
+
+// Every published post's id and updated_at, for /sitemap.xml (app/sitemap.ts).
+// Tagged like getPostsList, so a post save, publish or unpublish (all of
+// which revalidate TAG_POSTS_LIST in app/admin/(protected)/posts/actions.ts)
+// refreshes the sitemap at once; otherwise it's re-read after
+// PUBLIC_REVALIDATE_SECONDS. Ordered by id, so the pages never overlap or
+// skip a post. Throws on error, so unstable_cache never keeps an outage as
+// "no posts"; the sitemap route catches it and serves its static pages.
+export const getPublishedPostDates = createTrackedCache(
+  "sitemap:posts",
+  async (): Promise<{ id: string; updated_at: string | null }[]> => {
+    const supabase = createPublicClient();
+    const rows: { id: string; updated_at: string | null }[] = [];
+
+    for (let from = 0; ; from += SITEMAP_BATCH) {
+      const { data, error } = await supabase
+        .from("posts")
+        .select("id, updated_at")
+        .eq("is_published", true)
+        .order("id", { ascending: true })
+        .range(from, from + SITEMAP_BATCH - 1);
+      // PGRST103 (an offset past the last post, when the count is an exact
+      // multiple of the batch) is the end of the list, as in getPostsList.
+      if (error?.code === "PGRST103") return rows;
+      if (error) throw new Error(`posts sitemap: ${error.message}`);
+
+      const batch = data ?? [];
+      rows.push(...batch);
+      if (batch.length < SITEMAP_BATCH) return rows;
+    }
+  },
+  ["posts-sitemap"],
+  { revalidate: PUBLIC_REVALIDATE_SECONDS, tags: [TAG_POSTS_LIST, PUBLIC_CACHE_TAG] }
+);
+
 // One cache entry per post id, tagged with that post's own
 // TAG_POST_ITEM(id) — unstable_cache can't take a per-call dynamic tag
 // directly (see trackedCacheRead's comment in lib/cache.ts for why this

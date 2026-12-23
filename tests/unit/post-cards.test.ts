@@ -9,10 +9,12 @@ const {
   ARCHIVE_MAX_PAGE,
   ARCHIVE_PAGE_SIZE,
   appendUnique,
+  archiveLastPage,
   archivePageHref,
   archiveReducer,
+  checkArchiveRange,
   initArchiveState,
-  parseArchivePage,
+  parseArchiveRequest,
   parsePostsPage,
   parseStrictArchivePage,
   publicPostHref,
@@ -43,14 +45,7 @@ function post(id: string, overrides: Partial<PostWithMedia> = {}): PostWithMedia
 
 const card = (id: string) => ({ id, title: id, excerpt: null, dateLabel: "June 10, 2021", image: null });
 
-test("page parsers are bounded: the page never goes past ARCHIVE_MAX_PAGE, and the API rejects junk", () => {
-  assert.equal(parseArchivePage(undefined), 1);
-  assert.equal(parseArchivePage("3"), 3);
-  assert.equal(parseArchivePage("0"), 1);
-  assert.equal(parseArchivePage("-4"), 1);
-  assert.equal(parseArchivePage("abc"), 1);
-  assert.equal(parseArchivePage("999999"), ARCHIVE_MAX_PAGE);
-
+test("the API's page parser is bounded: it never goes past ARCHIVE_MAX_PAGE, and rejects junk", () => {
   assert.equal(parseStrictArchivePage(null), 1);
   assert.equal(parseStrictArchivePage("2"), 2);
   assert.equal(parseStrictArchivePage(String(ARCHIVE_MAX_PAGE)), ARCHIVE_MAX_PAGE);
@@ -64,6 +59,49 @@ test("archive links and public post links", () => {
   assert.equal(archivePageHref(4), "/notable-works?page=4");
   assert.equal(publicPostHref({ id: "abc", is_published: true }), "/posts/abc");
   assert.equal(publicPostHref({ id: "abc", is_published: false }), null, "drafts have no public page");
+});
+
+// /notable-works?page=: every valid page has one URL. Page 1 lives at
+// /notable-works itself, junk goes there too, and a well-formed page past
+// the end is a real 404.
+test("archive ?page=: no value is page 1, and a plain page number above 1 is that page", () => {
+  assert.deepEqual(parseArchiveRequest(undefined), { kind: "page", page: 1 });
+  assert.deepEqual(parseArchiveRequest("2"), { kind: "page", page: 2 });
+  assert.deepEqual(parseArchiveRequest("26"), { kind: "page", page: 26 });
+  assert.deepEqual(parseArchiveRequest(String(ARCHIVE_MAX_PAGE)), { kind: "page", page: ARCHIVE_MAX_PAGE });
+});
+
+test("archive ?page=1 and malformed values redirect to /notable-works", () => {
+  for (const value of ["1", "0", "-3", "abc", "2.5", "01", " 2", "+2", "1e3", "2abc", ""]) {
+    assert.deepEqual(parseArchiveRequest(value), { kind: "redirect", to: "/notable-works" }, JSON.stringify(value));
+  }
+  assert.deepEqual(parseArchiveRequest(["2", "3"]), { kind: "redirect", to: "/notable-works" }, "a repeated ?page=");
+});
+
+test("archive ?page= beyond ARCHIVE_MAX_PAGE is not found, however large", () => {
+  for (const value of [String(ARCHIVE_MAX_PAGE + 1), "99999", "9".repeat(40)]) {
+    assert.deepEqual(parseArchiveRequest(value), { kind: "notFound" }, value);
+  }
+});
+
+test("the archive's last page: 12 posts a page, and page 1 even with no posts", () => {
+  assert.equal(archiveLastPage(302), 26);
+  assert.equal(archiveLastPage(ARCHIVE_PAGE_SIZE), 1);
+  assert.equal(archiveLastPage(ARCHIVE_PAGE_SIZE + 1), 2);
+  assert.equal(archiveLastPage(0), 1);
+});
+
+test("a page past the last one is not found; up to the last page it stands", () => {
+  assert.deepEqual(checkArchiveRange(26, 302), { kind: "page", page: 26 });
+  assert.deepEqual(checkArchiveRange(27, 302), { kind: "notFound" });
+  assert.deepEqual(checkArchiveRange(999, 302), { kind: "notFound" });
+  assert.deepEqual(checkArchiveRange(1, 0), { kind: "page", page: 1 }, "page 1 exists with no posts");
+  assert.deepEqual(checkArchiveRange(2, 0), { kind: "notFound" });
+});
+
+test("when the post count can't be read, a valid page stands rather than turning into a 404", () => {
+  assert.deepEqual(checkArchiveRange(2, null), { kind: "page", page: 2 });
+  assert.deepEqual(checkArchiveRange(999, null), { kind: "page", page: 999 });
 });
 
 test("a card carries only what the card shows: Bengali text intact, no media list or links", () => {

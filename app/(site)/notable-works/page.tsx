@@ -13,37 +13,74 @@
 // read through the same cached getSiteSettings() as the layout. The
 // heading doubles as the page's meta description. This is where the
 // homepage posts section's "Read More" goes.
+//
+// Each page has its own URL (v1.27.0, reversing v1.15.0's single canonical
+// for the whole archive): /notable-works?page=N, for N > 1, is its own
+// canonical, titled "{archive title} — Page N". ?page=1 and malformed
+// values 308 to /notable-works; a well-formed page past the last one is a
+// 404 (Next adds noindex). The rules are lib/post-cards.ts's
+// parseArchiveRequest/checkArchiveRange.
 
+import { cache } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { getPostsListOrEmpty } from "@/lib/queries/posts";
+import { notFound, permanentRedirect } from "next/navigation";
+import { getPostsList } from "@/lib/queries/posts";
 import { getSiteSettings } from "@/lib/queries/settings";
 import { worksLabels } from "@/lib/works-labels";
-import { ARCHIVE_PAGE_SIZE, parseArchivePage, toPostsPage } from "@/lib/post-cards";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
+import {
+  ARCHIVE_PAGE_SIZE,
+  archivePageHref,
+  checkArchiveRange,
+  parseArchiveRequest,
+  toPostsPage,
+} from "@/lib/post-cards";
+import type { PostWithMedia } from "@/types/domain";
 import NotableWorksArchive from "@/components/posts/NotableWorksArchive";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const labels = worksLabels(await getSiteSettings());
+type SearchParams = Promise<{ page?: string | string[] }>;
+
+// One posts query per request, shared by generateMetadata and the page
+// (React cache() keyed on the page number). null when Supabase fails: the
+// count is then unknown, and checkArchiveRange lets the page stand with
+// its empty state instead of answering 404.
+const getArchiveList = cache(async (page: number): Promise<{ posts: PostWithMedia[]; count: number } | null> => {
+  try {
+    return await getPostsList({ page, pageSize: ARCHIVE_PAGE_SIZE });
+  } catch (err) {
+    console.error("[notable-works]", err instanceof Error ? err.message : err);
+    return null;
+  }
+});
+
+/** The page this request may show, or a redirect/404 (both throw, so call them outside any try). */
+async function resolveArchivePage(searchParams: SearchParams) {
+  const request = parseArchiveRequest((await searchParams).page);
+  if (request.kind === "redirect") permanentRedirect(request.to);
+  if (request.kind === "notFound") notFound();
+
+  const list = await getArchiveList(request.page);
+  if (checkArchiveRange(request.page, list?.count ?? null).kind === "notFound") notFound();
+  return { page: request.page, list };
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const [settings, { page }] = await Promise.all([getSiteSettings(), resolveArchivePage(searchParams)]);
+  const labels = worksLabels(settings);
+  const title = page > 1 ? `${labels.title} — Page ${page}` : labels.title;
+  const path = archivePageHref(page);
   return {
-    title: labels.title,
+    title,
     description: labels.heading,
-    alternates: { canonical: "/notable-works" },
+    alternates: { canonical: path },
+    openGraph: pageOpenGraph(siteSocial(settings), { path, title, description: labels.heading }),
   };
 }
 
-export default async function NotableWorksPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ page?: string }>;
-}) {
-  const { page: pageParam } = await searchParams;
-  const page = parseArchivePage(pageParam);
-
-  const [settings, list] = await Promise.all([
-    getSiteSettings(),
-    getPostsListOrEmpty({ page, pageSize: ARCHIVE_PAGE_SIZE }),
-  ]);
-  const initial = toPostsPage(page, list);
+export default async function NotableWorksPage({ searchParams }: { searchParams: SearchParams }) {
+  const [settings, { page, list }] = await Promise.all([getSiteSettings(), resolveArchivePage(searchParams)]);
+  const initial = toPostsPage(page, list ?? { posts: [], count: 0 });
   const labels = worksLabels(settings);
 
   return (

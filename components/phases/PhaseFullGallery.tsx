@@ -17,7 +17,13 @@ export default function PhaseFullGallery({ photos }: { photos: PhasePhoto[] }) {
       {photos.map((photo) => (
         <figure key={photo.path || photo.url} className="bg-white border border-line rounded-lg overflow-hidden">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt={photo.caption || ""} className="w-full aspect-[4/3] object-cover" />
+          <img
+            src={photo.url}
+            alt={photo.caption || ""}
+            loading="lazy"
+            decoding="async"
+            className="w-full aspect-[4/3] object-cover"
+          />
           {(photo.caption || photo.fact) && (
             <figcaption className="p-4 space-y-1.5">
               {photo.caption && <p className="text-sm font-medium text-navy-900">{photo.caption}</p>}

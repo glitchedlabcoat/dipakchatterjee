@@ -54,7 +54,7 @@ function MobileOrgRow({ org }: { org: Organization }) {
     >
       <span className="w-14 h-14 shrink-0 rounded-full overflow-hidden bg-white flex items-center justify-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={org.logo_url} alt={org.name} className="w-full h-full object-cover" />
+        <img src={org.logo_url} alt={org.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
       </span>
 
       <span className="min-w-0">
@@ -80,7 +80,7 @@ function DesktopOrgCard({ org }: { org: Organization }) {
     >
       <span className="w-24 h-24 rounded-full overflow-hidden shrink-0 bg-white flex items-center justify-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={org.logo_url} alt={org.name} className="w-full h-full object-cover" />
+        <img src={org.logo_url} alt={org.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />
       </span>
 
       {/* No line-clamp/fixed height — the card's width stays fixed for

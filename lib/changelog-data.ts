@@ -48,6 +48,77 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.27.0",
+    date: "2026-12-23",
+    title: "Posts share as themselves, a sitemap with every post, archive pages with their own address, and lighter image loading",
+    simple: {
+      summary: [
+        "Sharing a post on Facebook, WhatsApp or X now shows that post: its own headline, the start of its text, its Thumbnail Image and its own link. Before, every shared link looked like the homepage. The About, Notable People, Notable Works, Complaints and Privacy pages also share with their own title and link.",
+        "The sitemap that tells Google which pages exist (janatardipak.com/sitemap.xml) now lists every published post, 302 today, each with the date it last changed, and the Complaints page. Before, it listed 5 pages and no posts.",
+        "Each page of the Notable Works archive (page 2, page 3 and so on) now has its own address and its own title, such as \"Notable Works — Page 2\", so Google can list each one. An address past the last page shows \"Page not found\". A mistyped one, or ?page=1, goes to the archive's first page.",
+        "Pictures further down a page now load only as a visitor scrolls towards them, and the portrait at the top of the homepage loads first. Pages need less data when they open, which matters most on phones.",
+      ],
+      tutorial: [
+        "Submit the sitemap once in Google Search Console: open Sitemaps, enter sitemap.xml and choose Submit. The site is already verified there.",
+        "Facebook keeps old previews. For the posts shared most often, open Facebook's Sharing Debugger (developers.facebook.com/tools/debug), paste the post's address and choose \"Scrape Again\". Do this once per post.",
+        "A post's shared picture is its Thumbnail Image (on the post's edit page). A post without one shares its first photo, and a post with neither shares the homepage portrait.",
+        "Nothing to set up: editing, publishing or unpublishing a post updates the sitemap straight away.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "Next merges metadata shallowly, and no public page set openGraph, so every page inherited the (site) layout's object, including url: SITE_URL, type \"website\" and the hero image: a shared post carried the homepage's og:url, og:title and og:image (twitter:* mirror Open Graph). app/sitemap.ts listed 5 fixed pages stamped with the request time, with changefreq/priority and no posts. /notable-works parsed ?page= leniently (parseInt, clamped to 1-1000) and declared /notable-works the canonical of every page, so pages 2-26 were duplicates of page 1, and junk or out-of-range values answered 200. React's server renderer preloads every <img> that isn't loading=\"lazy\" or fetchPriority=\"low\": the live homepage sent 15 image preloads in its HTML and 3 in its Link header.",
+      changes: [
+        {
+          type: "changed",
+          text: "Per-page social metadata (audit R-01). lib/social-metadata.ts (new) builds every openGraph object, repeating siteName and the default image because a page's openGraph replaces the layout's whole object. The layout keeps only site-wide fields and no url (siteOpenGraph), so no page inherits the homepage's URL; the homepage now sets url \"/\" itself. Posts: type article, url /posts/{id} (= canonical), the full title (<title> stays truncated), description = textSnippet(body) (also the meta description), images = thumbnail_url, else the first image in post_media, else the hero, publishedTime/modifiedTime from published_at/updated_at, and locale bn_IN (posts only). Every other public page (/, /about, /notable-people, /notable-works and ?page=N, /complaints, /privacy, /phases/[id]) sets url = its canonical, its own title and description; /complaints, /privacy and / moved from a static metadata object to generateMetadata to read the site name and image. No twitter block: Next fills twitter:title/description/image and summary_large_image from Open Graph.",
+          files: [
+            "lib/social-metadata.ts (new)",
+            "app/(site)/layout.tsx",
+            "app/(site)/page.tsx",
+            "app/(site)/posts/[id]/page.tsx",
+            "app/(site)/about/page.tsx",
+            "app/(site)/notable-people/page.tsx",
+            "app/(site)/notable-works/page.tsx",
+            "app/(site)/complaints/page.tsx",
+            "app/(site)/privacy/page.tsx",
+            "app/(site)/phases/[id]/page.tsx",
+            "tests/unit/social-metadata.test.ts (new)",
+          ],
+        },
+        {
+          type: "changed",
+          text: "A complete sitemap (audit R-02). getPublishedPostDates() reads id and updated_at of published posts in pages of 1,000 (PostgREST's default row cap), ordered by id, tagged TAG_POSTS_LIST and PUBLIC_CACHE_TAG (post saves already revalidate both; otherwise 600 s), and throws on error so a failure is never cached. lib/sitemap.ts (new) buildSitemapEntries(): /, /about, /notable-people (only while its gallery is published), /notable-works, /complaints (new) and /privacy with no lastModified; then every post at /posts/{id} with lastModified = updated_at; then published phases, undated. No changeFrequency or priority. app/sitemap.ts stays force-dynamic, so next build never queries Supabase; if the posts read fails it logs \"[sitemap] posts:\" and serves the static pages. Post dates mostly reflect bulk maintenance in Sep-Nov 2026, and pin/publish toggles bump updated_at too (owner default: use updated_at as it is).",
+          files: ["lib/sitemap.ts (new)", "app/sitemap.ts", "lib/queries/posts.ts", "tests/unit/sitemap.test.ts (new)"],
+        },
+        {
+          type: "changed",
+          text: "Archive pagination (audit R-03), reversing the v1.15.0 decision (17 Sep 2026) that every archive page declares /notable-works as its canonical. lib/post-cards.ts: parseArchiveRequest() and checkArchiveRange() replace the lenient parseArchivePage(). ?page=N for a plain integer N > 1 is self-canonical with the title \"{archive title} — Page N\" (og:url the same); no ?page= is page 1 as before; ?page=1 and malformed values (0, -3, abc, 2.5, 01, empty, a repeated ?page=) permanentRedirect (308) to /notable-works; a well-formed N past the last page, or above 1000, calls notFound() (404, Next adds noindex). generateMetadata and the page share one cache()d posts read per page number. If that read fails, the count is unknown and the page renders its empty state with a 200, so an outage never shows valid pages to Google as gone. \"View More\" (/api/posts, parseStrictArchivePage) is unchanged.",
+          files: ["lib/post-cards.ts", "app/(site)/notable-works/page.tsx", "tests/unit/post-cards.test.ts"],
+        },
+        {
+          type: "changed",
+          text: "Image loading (audit R-04). loading=\"lazy\" and decoding=\"async\" on below-the-fold images: MediaPlayer (new loading prop, default \"lazy\": homepage, archive and feature cards), PostImageCarousel, OrganizationLogos (both layouts), PublicLifeGallery, the phase gallery, slideshow and full gallery, and the Notable People photos. On a post page the first image beside the text is eager (MediaGallery eagerFirst); below an embed everything is lazy. fetchPriority=\"high\" on both homepage hero copies (one URL, one preload) and the /about portrait. PublicLifeGallery's slides wait side by side in a clipped track, so once the gallery is within 600 px of the screen (IntersectionObserver) the two slides beside the current one switch to eager and are ready before they slide in. The header avatar, which the live site preloaded through its Link header, gets fetchPriority=\"low\": still loaded at once, but no longer preloaded. Result on a local build with the live content: the homepage preloads only the hero (24 <img>, 21 lazy), the archive preloads nothing.",
+          files: [
+            "components/MediaPlayer.tsx",
+            "app/(site)/posts/[id]/page.tsx",
+            "components/posts/PostImageCarousel.tsx",
+            "app/(site)/page.tsx",
+            "components/DesktopHero.tsx",
+            "app/(site)/about/page.tsx",
+            "components/site/SiteHeader.tsx",
+            "components/OrganizationLogos.tsx",
+            "components/PublicLifeGallery.tsx",
+            "components/phases/PhaseGallery.tsx",
+            "components/phases/PhaseSlideshow.tsx",
+            "components/phases/PhaseFullGallery.tsx",
+            "app/(site)/notable-people/page.tsx",
+          ],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.26.0",
     date: "2026-12-22",
     title: "Your switch for the sign-in code, a code for each admin, and sign-out when the tab closes",

@@ -25,6 +25,9 @@ import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { ExternalLink } from "lucide-react";
 import { getPostById } from "@/lib/queries/posts";
+import { getSiteSettings } from "@/lib/queries/settings";
+import { textSnippet } from "@/lib/page-descriptions";
+import { postOpenGraph, siteSocial } from "@/lib/social-metadata";
 import type { PostLink, PostWithMedia } from "@/types/domain";
 import MediaPlayer from "@/components/MediaPlayer";
 import PostEmbed from "@/components/posts/PostEmbed";
@@ -43,12 +46,18 @@ export async function generateMetadata({
   // getPostById (lib/queries/posts.ts) is itself wrapped in React's
   // `cache()`, so this and PostPage below (both called once per request
   // for the same id) already share a single call.
-  const post = await getPostById(id);
+  const [post, settings] = await Promise.all([getPostById(id), getSiteSettings()]);
   if (!post) return {};
 
+  // og:url = canonical, og:type article, the full title, the post's own
+  // text and image, and its dates (lib/social-metadata.ts). Only the
+  // <title> tag is shortened. The description is the start of the post's
+  // own text; with none, the layout's site description stays.
   return {
     title: truncateTitle(post.title || "Update"),
+    description: textSnippet(post.body) || undefined,
     alternates: { canonical: `/posts/${id}` },
+    openGraph: postOpenGraph(siteSocial(settings), post),
   };
 }
 
@@ -65,21 +74,33 @@ function buttonLabel(link: PostLink) {
   return "View Link";
 }
 
+// eagerFirst: the gallery sits beside the text, so its first image is
+// visible on arrival and loads at once. Below an embed it stays lazy, like
+// every other image after the first.
 function MediaGallery({
   images,
   videos,
   intervalMs,
+  eagerFirst = false,
 }: {
   images: PostWithMedia["post_media"];
   videos: PostWithMedia["post_media"];
   intervalMs?: number;
+  eagerFirst?: boolean;
 }) {
   return (
     <div className="space-y-6">
       {images.length > 1 ? (
-        <PostImageCarousel images={images} intervalMs={intervalMs} />
+        <PostImageCarousel images={images} intervalMs={intervalMs} eagerFirst={eagerFirst} />
       ) : (
-        images.map((media) => <MediaPlayer key={media.id} kind={media.kind} src={media.public_url} />)
+        images.map((media, i) => (
+          <MediaPlayer
+            key={media.id}
+            kind={media.kind}
+            src={media.public_url}
+            loading={eagerFirst && i === 0 ? "eager" : "lazy"}
+          />
+        ))
       )}
       {videos.map((media) => (
         <MediaPlayer key={media.id} kind={media.kind} src={media.public_url} />
@@ -183,7 +204,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
 
           {showMediaBesideText && (
             <div>
-              <MediaGallery images={images} videos={videos} intervalMs={slideshowMs} />
+              <MediaGallery images={images} videos={videos} intervalMs={slideshowMs} eagerFirst />
             </div>
           )}
         </div>

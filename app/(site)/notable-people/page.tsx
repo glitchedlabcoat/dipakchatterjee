@@ -18,8 +18,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { getNotablePeopleSection } from "@/lib/queries/homepage";
+import { getSiteSettings } from "@/lib/queries/settings";
 import { notablePeopleDescription } from "@/lib/page-descriptions";
 import { NOTABLE_PEOPLE_PATH } from "@/lib/site-links";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import { FEATURE_TYPE_LABELS, type FeatureWithMedia } from "@/types/domain";
 
 function pageTitle(feature: FeatureWithMedia): string {
@@ -27,13 +29,16 @@ function pageTitle(feature: FeatureWithMedia): string {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const feature = await getNotablePeopleSection();
+  const [feature, settings] = await Promise.all([getNotablePeopleSection(), getSiteSettings()]);
   if (!feature) return {};
 
+  const title = pageTitle(feature);
+  const description = notablePeopleDescription(feature) || undefined;
   return {
-    title: pageTitle(feature),
-    description: notablePeopleDescription(feature) || undefined,
+    title,
+    description,
     alternates: { canonical: NOTABLE_PEOPLE_PATH },
+    openGraph: pageOpenGraph(siteSocial(settings), { path: NOTABLE_PEOPLE_PATH, title, description }),
   };
 }
 
@@ -81,6 +86,7 @@ export default async function NotablePeoplePage() {
                       src={person.public_url}
                       alt={person.title ?? person.caption ?? ""}
                       loading="lazy"
+                      decoding="async"
                       className="w-full aspect-[4/5] object-cover object-top bg-navy-900"
                     />
                   )}

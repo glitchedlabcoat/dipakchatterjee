@@ -31,6 +31,14 @@ type MediaPlayerProps = {
   externalLink?: string;
   externalLinkLabel?: string;
   className?: string;
+  /**
+   * Images only. "lazy" (the default) suits cards and anything below the
+   * fold: the browser waits until the image nears the viewport, and React
+   * doesn't add a <link rel="preload"> for it. Pass "eager" only for an
+   * image that is visible on arrival, such as a post page's first image
+   * beside its text.
+   */
+  loading?: "lazy" | "eager";
 };
 
 export default function MediaPlayer({
@@ -41,6 +49,7 @@ export default function MediaPlayer({
   externalLink,
   externalLinkLabel = "View original on Facebook",
   className = "",
+  loading = "lazy",
 }: MediaPlayerProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -79,6 +88,8 @@ export default function MediaPlayer({
           <img
             src={src}
             alt={caption ?? "Media attachment"}
+            loading={loading}
+            decoding="async"
             draggable={false}
             onError={() => setImgError(true)}
             onContextMenu={preventContextMenu}

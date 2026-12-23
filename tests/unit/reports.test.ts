@@ -80,7 +80,7 @@ test("v1.22.0 links the navigation report and v1.21.0 the SEO audit; no other en
       docs: ["executive-summary", "technical-seo", "on-page-seo", "content-audit", "performance", "remediation-roadmap"],
     },
   };
-  assert.equal(CHANGELOG_ENTRIES[0].version, "v1.26.0");
+  assert.equal(CHANGELOG_ENTRIES[0].version, "v1.27.0");
   for (const entry of CHANGELOG_ENTRIES) {
     const want = expected[entry.version];
     if (!want) {

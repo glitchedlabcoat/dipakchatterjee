@@ -53,6 +53,8 @@ export default function PhaseSlideshow({
           key={photo.path || photo.url}
           src={photo.url}
           alt={photo.caption || ""}
+          loading="lazy"
+          decoding="async"
           draggable={false}
           className="absolute inset-0 w-full h-full object-cover select-none transition-opacity duration-700 ease-in-out"
           style={{ opacity: i === index ? 1 : 0, pointerEvents: i === index ? "auto" : "none" }}

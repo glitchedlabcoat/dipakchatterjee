@@ -15,13 +15,17 @@ import { getSiteSettings } from "@/lib/queries/settings";
 import { heroContent, HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import { textSnippet } from "@/lib/page-descriptions";
 import { ABOUT_PATH } from "@/lib/site-links";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const hero = heroContent(await getSiteSettings());
+  const settings = await getSiteSettings();
+  const hero = heroContent(settings);
+  const description = textSnippet(hero.body) || undefined;
   return {
     title: hero.headline,
-    description: textSnippet(hero.body) || undefined,
+    description,
     alternates: { canonical: ABOUT_PATH },
+    openGraph: pageOpenGraph(siteSocial(settings), { path: ABOUT_PATH, title: hero.headline, description }),
   };
 }
 
@@ -61,7 +65,12 @@ export default async function AboutPage() {
             <figure className="w-full max-w-md mx-auto md:mx-0">
               <div className="rounded-lg overflow-hidden bg-navy-800 aspect-[4/5] shadow-[0_18px_40px_-16px_rgba(21,31,51,0.35)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={hero.imageUrl} alt={HERO_PORTRAIT_ALT} className="w-full h-full object-cover object-top" />
+                <img
+                  src={hero.imageUrl}
+                  alt={HERO_PORTRAIT_ALT}
+                  fetchPriority="high"
+                  className="w-full h-full object-cover object-top"
+                />
               </div>
               {hasBadge && (
                 <figcaption className="mt-4 border-l-2 border-[var(--theme-primary)] pl-4">

@@ -16,12 +16,18 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { PostMedia } from "@/types/domain";
 
+// eagerFirst: the carousel is visible on arrival (beside the post's text),
+// so its first slide loads at once. Every other slide is lazy; the slides
+// are stacked in the same box, so the browser still fetches them as soon
+// as the carousel is on screen, just without a preload each.
 export default function PostImageCarousel({
   images,
   intervalMs = 0,
+  eagerFirst = false,
 }: {
   images: PostMedia[];
   intervalMs?: number;
+  eagerFirst?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -55,6 +61,8 @@ export default function PostImageCarousel({
           key={img.id}
           src={img.public_url}
           alt=""
+          loading={eagerFirst && i === 0 ? "eager" : "lazy"}
+          decoding="async"
           draggable={false}
           className="absolute inset-0 w-full h-full object-contain select-none transition-opacity duration-700 ease-in-out"
           style={{ opacity: i === index ? 1 : 0, pointerEvents: i === index ? "auto" : "none" }}

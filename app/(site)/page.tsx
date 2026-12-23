@@ -46,6 +46,7 @@ import { ABOUT_PATH, NOTABLE_PEOPLE_PATH, publicLinks } from "@/lib/site-links";
 import { heroContent, HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import { worksLabels } from "@/lib/works-labels";
 import { getPostsListOrEmpty } from "@/lib/queries/posts";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import type { CtaButton, FeatureWithMedia, Organization, Phase, SiteSettings } from "@/types/domain";
 import FeatureSection from "@/components/features/FeatureSection";
 import PostsFeed from "@/components/posts/PostsFeed";
@@ -57,14 +58,20 @@ import HeroBio from "@/components/HeroBio";
 import DesktopHero from "@/components/DesktopHero";
 import { featureIdFromKey, phaseIdFromKey, ORGANIZATIONS_SECTION_KEY, POSTS_SECTION_KEY } from "@/lib/homepage-layout";
 
-// Title/description/openGraph still come from app/(site)/layout.tsx's
-// generateMetadata (settings-driven) — this only adds the homepage's own
-// canonical, which used to live as a blanket default on the root layout.
-export const metadata: Metadata = {
-  alternates: {
-    canonical: "/",
-  },
-};
+// Title and description still come from app/(site)/layout.tsx's
+// generateMetadata (settings-driven). This adds the homepage's own
+// canonical, which used to live as a blanket default on the root layout,
+// and its own Open Graph: the homepage is now the only page whose og:url is
+// the site root (lib/social-metadata.ts; the layout's has no url).
+export async function generateMetadata(): Promise<Metadata> {
+  const site = siteSocial(await getSiteSettings());
+  return {
+    alternates: {
+      canonical: "/",
+    },
+    openGraph: pageOpenGraph(site, { path: "/", title: site.siteName }),
+  };
+}
 
 // DO NOT REMOVE. This page has no dynamic segment, and app/(site)/layout.tsx
 // now also forces dynamic for the same reason (see the comment there for
@@ -121,10 +128,15 @@ export default async function HomePage() {
         <section className="md:hidden border-b border-line">
           <div className="relative w-full aspect-[4/5] overflow-hidden">
             {s?.hero_image_url ? (
+              // fetchPriority: the hero is the page's largest visible image
+              // (its LCP), and the only image the homepage preloads; every
+              // image further down is loading="lazy". DesktopHero shares
+              // this URL, so the two copies make one preload.
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={s.hero_image_url}
                 alt={HERO_PORTRAIT_ALT}
+                fetchPriority="high"
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (

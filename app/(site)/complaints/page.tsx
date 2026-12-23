@@ -3,13 +3,26 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import ComplaintForm from "@/components/complaints/ComplaintForm";
 import { getSiteSettings } from "@/lib/queries/settings";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import type { SiteSettings } from "@/types/domain";
 
-export const metadata: Metadata = {
-  title: "Submit a Complaint",
-  description: "File a complaint with Dipak Chatterjee's office and get a reference number for follow-up.",
-  alternates: { canonical: "/complaints" },
-};
+const TITLE = "Submit a Complaint";
+const DESCRIPTION = "File a complaint with Dipak Chatterjee's office and get a reference number for follow-up.";
+
+// generateMetadata rather than a static object only because the Open Graph
+// card repeats the site name and default image from Settings.
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: TITLE,
+    description: DESCRIPTION,
+    alternates: { canonical: "/complaints" },
+    openGraph: pageOpenGraph(siteSocial(await getSiteSettings()), {
+      path: "/complaints",
+      title: TITLE,
+      description: DESCRIPTION,
+    }),
+  };
+}
 
 const DEFAULT_CONTACT_EMAIL = "dipak.chatterjee304@gmail.com";
 

@@ -5,6 +5,31 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.27.0] - 2026-12-23
+
+The four P1 items of the 18 Dec 2026 SEO audit (R-01 to R-04). Each post shares on Facebook, WhatsApp and X as itself instead of as the homepage; the sitemap lists every published post with its real date; each archive page has its own canonical URL, and junk or past-the-end `?page=` values no longer answer 200; images below the fold load lazily and only the homepage hero is preloaded. No migration, no new environment variable.
+
+### Changed
+
+- **Per-page social metadata (R-01)** (`lib/social-metadata.ts`, new): Next merges metadata shallowly, so every public page used to inherit the `(site)` layout's whole `openGraph`, including `url: SITE_URL`. The helper builds each page's full object (site name and default image repeated); the layout keeps only site-wide fields and **no `url`**.
+  - **Posts:** `type: "article"`, `url` = `/posts/{id}` (= canonical), the full title (`<title>` stays truncated), description = `textSnippet(body)` (also the meta description), image = `thumbnail_url`, else the first image, else the hero, `publishedTime`/`modifiedTime`, and `locale: "bn_IN"` (posts only).
+  - **Other public pages** (`/`, `/about`, `/notable-people`, `/notable-works` and `?page=N`, `/complaints`, `/privacy`, `/phases/[id]`): `url` = canonical, own title and description. `/`, `/complaints` and `/privacy` moved from a static `metadata` object to `generateMetadata`.
+  - No `twitter` block: Next fills `twitter:title`, `twitter:description`, `twitter:image` and `summary_large_image` from Open Graph.
+- **A complete sitemap (R-02)** (`lib/sitemap.ts`, new; `app/sitemap.ts`; `lib/queries/posts.ts`): `getPublishedPostDates()` reads `id, updated_at` of published posts in pages of 1,000, tagged `TAG_POSTS_LIST` + `PUBLIC_CACHE_TAG`, and throws on error. `buildSitemapEntries()` lists the public pages (now with `/complaints`) with **no `lastModified`**, every post with `lastModified = updated_at`, and published phases undated. No `changeFrequency` or `priority`. The route stays `force-dynamic`, so `next build` never queries Supabase; a failed posts read is logged (`[sitemap] posts:`) and the static pages are still served.
+- **Archive pagination (R-03)** (`lib/post-cards.ts`, `app/(site)/notable-works/page.tsx`): **reverses the v1.15.0 decision (2026-09-17)** that every archive page declares `/notable-works` as its canonical. `parseArchiveRequest()` + `checkArchiveRange()` replace the lenient `parseArchivePage()`.
+  - `?page=N` (plain integer, N > 1): self-canonical, title "{archive title} — Page N", `og:url` the same.
+  - `?page=1` and malformed values (`0`, `-3`, `abc`, `2.5`, `01`, empty, repeated): `permanentRedirect` (308) to `/notable-works`.
+  - A well-formed page past the last one, or above 1000: `notFound()` (404 with `noindex`).
+  - If the posts read fails, the count is unknown and the page renders its empty state with a 200, never a 404. "View More" (`/api/posts`) is unchanged.
+- **Image loading (R-04)**: `loading="lazy"` + `decoding="async"` below the fold (`MediaPlayer`'s new `loading` prop, default `"lazy"`; `PostImageCarousel`; `OrganizationLogos`; `PublicLifeGallery`; the phase gallery, slideshow and full gallery; Notable People photos). A post page's first image beside the text stays eager. `fetchPriority="high"` on both homepage hero copies (one URL, one preload) and the `/about` portrait.
+  - `PublicLifeGallery`: slides wait side by side in a clipped track, so once the gallery is within 600 px of the screen the slides either side of the current one switch to eager.
+  - Header avatar: `fetchPriority="low"`. The live site preloaded it through the `Link` header; it still loads at once, but is no longer preloaded.
+
+### Verification
+
+- `npm test` 268/268 (`sitemap` new, 10; `social-metadata` new, 9; `post-cards` +6), `tsc --noEmit`, `eslint` (0 errors), `next build` with the stand-in environment (second run, after the known Next.js security notice): `/sitemap.xml` and `/notable-works` dynamic (ƒ), and a stand-in PostgREST server listening on the build's Supabase port logged 0 requests during the build.
+- `next start` against that stand-in with a copy of the live public content: post tags in `<head>` for Chrome, Googlebot and Facebook's crawler (none in `<body>`), `og:url` = canonical on all 9 checked pages; sitemap 308 URLs (302 posts + 6 pages), every post's `lastmod` = its `updated_at`; archive `?page=2` 200 self-canonical, `?page=26` 200 (2 posts), `?page=27`/`999`/`1001` 404 `noindex`, `?page=1`/`0`/`abc`/`-3`/`2.5`/`01`/empty/repeated 308; homepage image preloads: the hero only (5 of 5 samples). With the posts table failing: archive pages 200, sitemap serves the 6 pages and logs the error.
+
 ## [v1.26.0] - 2026-12-22
 
 Admin 2FA is the owner's manual switch again (`ENABLE_ADMIN_2FA=true`), each code goes to the admin who is signing in instead of the owner, and closing the dashboard tab signs the admin out after the browser's "Leave site?" warning (a reload keeps the session). The login-code email always shows "Dipak Chatterjee" as the sender. No migration.

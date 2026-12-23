@@ -8,6 +8,48 @@ rewritten.
 
 --------------------
 
+[v1.27.0] - 2026-12-23
+
+The four P1 items of the 18 Dec 2026 SEO audit (R-01 to R-04). Each
+post shares on Facebook, WhatsApp and X as itself instead of as the
+homepage; the sitemap lists every published post with its real date;
+each archive page has its own canonical URL; images below the fold
+load lazily and only the homepage hero is preloaded. No migration.
+
+* Changed: lib/social-metadata.ts (new) - per-page Open Graph (R-01).
+  The (site) layout keeps site-wide fields and no url, so no page
+  inherits the homepage URL. Posts: type article, url = canonical,
+  full title, text snippet as description, thumbnail (else first
+  image, else hero), published/modified times, locale bn_IN. Every
+  other public page: url = canonical, own title and description.
+  Twitter tags come from Open Graph (no twitter block).
+* Changed: app/sitemap.ts, lib/sitemap.ts (new), lib/queries/posts.ts -
+  every published post with lastModified = updated_at (read in pages
+  of 1,000), /complaints added, no dates on static pages, no
+  changefreq/priority (R-02). Still force-dynamic: next build never
+  queries Supabase. A failed posts read is logged and the static pages
+  are still served.
+* Changed: app/(site)/notable-works/page.tsx, lib/post-cards.ts -
+  archive pagination (R-03). Reverses the v1.15.0 decision
+  (2026-09-17) of one canonical for the whole archive: ?page=N (N > 1)
+  is self-canonical, titled "{archive title} - Page N"; ?page=1 and
+  malformed values 308 to /notable-works; well-formed pages past the
+  end 404 (noindex). A Supabase failure renders the empty state with a
+  200, never a 404.
+* Changed: images (R-04) - loading="lazy" + decoding="async" below the
+  fold (MediaPlayer's new loading prop, default lazy; carousels,
+  logos, gallery, phases, Notable People). A post's first image beside
+  its text stays eager. fetchPriority="high" on the homepage and
+  /about portraits; the header avatar gets fetchPriority="low" (no
+  longer preloaded). Homepage preloads: the hero only.
+* Verification: npm test 268/268, tsc, eslint, next build (stand-in
+  env, 0 Supabase requests during build); next start against a
+  stand-in with the live public content: tags in <head>, og:url =
+  canonical, sitemap 302 posts + 6 pages with matching dates, archive
+  statuses 200/308/404 as specified, 1 image preload on the homepage.
+
+--------------------
+
 [v1.26.0] - 2026-12-22
 
 Admin 2FA is the owner's manual switch again (ENABLE_ADMIN_2FA=true),

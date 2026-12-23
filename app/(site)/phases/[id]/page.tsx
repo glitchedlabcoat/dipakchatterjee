@@ -14,6 +14,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { createPublicClient } from "@/utils/supabase/public";
+import { getSiteSettings } from "@/lib/queries/settings";
+import { textSnippet } from "@/lib/page-descriptions";
+import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import { PUBLIC_CACHE_TAG, PUBLIC_REVALIDATE_SECONDS, createTrackedCache } from "@/lib/cache";
 import type { Phase, PhasePhoto } from "@/types/domain";
 import PhaseFullGallery from "@/components/phases/PhaseFullGallery";
@@ -41,12 +44,15 @@ export async function generateMetadata({
   // this and PhasePage below each run their own Supabase call — matches
   // this file's pre-existing pattern (createTrackedCache/unstable_cache
   // already dedupes the underlying query at the Data Cache layer).
-  const phase = await getPublishedPhase(id);
+  const [phase, settings] = await Promise.all([getPublishedPhase(id), getSiteSettings()]);
   if (!phase) return {};
 
+  const { title, summary } = phase as Phase;
   return {
-    title: (phase as Phase).title,
+    title,
     alternates: { canonical: `/phases/${id}` },
+    // The share card's text is the start of the admin-written summary.
+    openGraph: pageOpenGraph(siteSocial(settings), { path: `/phases/${id}`, title, description: textSnippet(summary) }),
   };
 }
 

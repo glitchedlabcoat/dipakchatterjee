@@ -66,7 +66,12 @@ export default function DesktopHero({
         <div className="relative w-full rounded-lg shadow-[0_18px_40px_-16px_rgba(21,31,51,0.35)] bg-navy-800 overflow-hidden flex items-center justify-center aspect-[4/5]">
           {heroImageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={heroImageUrl} alt={HERO_PORTRAIT_ALT} className="w-full h-full object-cover object-top" />
+            <img
+              src={heroImageUrl}
+              alt={HERO_PORTRAIT_ALT}
+              fetchPriority="high"
+              className="w-full h-full object-cover object-top"
+            />
           ) : (
             <span className="font-display text-6xl text-paper-100/30">DC</span>
           )}

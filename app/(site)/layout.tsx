@@ -44,14 +44,11 @@ import { publicLinks, resolveNavLinks } from "@/lib/site-links";
 import type { FooterBlockWithLinks, HeaderAction, NavLink, SiteSettings, SocialLink } from "@/types/domain";
 import { darken } from "@/lib/color";
 import { SITE_URL } from "@/lib/site-url";
+import { DEFAULT_META_DESCRIPTION, DEFAULT_SITE_TITLE, siteOpenGraph, siteSocial } from "@/lib/social-metadata";
 import SiteHeader from "@/components/site/SiteHeader";
 import SiteFooter from "@/components/site/SiteFooter";
 
 export const dynamic = "force-dynamic";
-
-const DEFAULT_SITE_TITLE = "Janatar Dipak";
-const DEFAULT_META_DESCRIPTION =
-  "Official portfolio of Dipak Chatterjee — social worker, educationist, and community leader in Chanchal, North Malda.";
 
 // footer_blocks/social_links/nav_links/header_actions only — settings
 // itself now comes from the shared, TAG_SETTINGS-tagged getSiteSettings()
@@ -98,25 +95,20 @@ export async function generateMetadata(): Promise<Metadata> {
     SiteSettings,
     "site_title" | "meta_description" | "hero_image_url" | "search_tags"
   > | null;
-  const siteTitle = s?.site_title?.trim() || DEFAULT_SITE_TITLE;
-  const description = s?.meta_description?.trim() || DEFAULT_META_DESCRIPTION;
+  const site = siteSocial(s);
   const keywords = s?.search_tags?.length ? s.search_tags : undefined;
 
   return {
     title: {
-      default: siteTitle,
-      template: `%s - ${siteTitle}`,
+      default: site.siteName,
+      template: `%s - ${site.siteName}`,
     },
-    description,
+    description: site.description,
     keywords,
-    openGraph: {
-      title: siteTitle,
-      description,
-      url: SITE_URL,
-      siteName: siteTitle,
-      type: "website",
-      images: s?.hero_image_url ? [{ url: s.hero_image_url }] : undefined,
-    },
+    // Site-wide fields only, and no url: every public page sets its own
+    // openGraph (lib/social-metadata.ts) with its own url, and a page that
+    // doesn't (a 404, say) must not claim to be the homepage.
+    openGraph: siteOpenGraph(site),
   };
 }
 

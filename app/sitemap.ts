@@ -1,56 +1,35 @@
 import type { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/site-url';
-import { getHomepageAnchorPlan } from '@/lib/queries/homepage';
-import { ABOUT_PATH, ARCHIVE_PATH, NOTABLE_PEOPLE_PATH } from '@/lib/site-links';
+import { getHomepageAnchorPlan, getHomepageSections } from '@/lib/queries/homepage';
+import { getPublishedPostDates } from '@/lib/queries/posts';
+import { buildSitemapEntries, type SitemapPost } from '@/lib/sitemap';
 
-// Reads published content (is there a Notable People gallery?), so it's
-// generated per request from the cached homepage data instead of once at
-// build time: a build-time run would query Supabase during `next build`,
-// which CI can't do (see the force-dynamic note in app/(site)/layout.tsx).
+// Reads published content (posts, phases, whether the Notable People
+// gallery exists), so it's generated per request from cached reads instead
+// of once at build time: a build-time run would query Supabase during
+// `next build`, which CI can't do (see the force-dynamic note in
+// app/(site)/layout.tsx). DO NOT REMOVE: without it Next prerenders this
+// route at build time.
 export const dynamic = 'force-dynamic';
 
+// The entries themselves (which pages, which dates) are lib/sitemap.ts's
+// buildSitemapEntries.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = SITE_URL;
-  const plan = await getHomepageAnchorPlan();
+  const [plan, sections, posts] = await Promise.all([
+    getHomepageAnchorPlan(),
+    getHomepageSections(),
+    // A failed posts read still serves the public pages, instead of a 500
+    // that would hide every URL from search engines until the next fetch.
+    getPublishedPostDates().catch((err: unknown): SitemapPost[] => {
+      console.error('[sitemap] posts:', err instanceof Error ? err.message : err);
+      return [];
+    }),
+  ]);
 
-  // Core static routes. /notable-people only while its gallery is
-  // published: otherwise that page is a 404 (lib/site-links.ts).
-  const routes: MetadataRoute.Sitemap = [
-    {
-      url: baseUrl,
-      lastModified: new Date(),
-      changeFrequency: 'daily',
-      priority: 1.0,
-    },
-    {
-      url: `${baseUrl}${ABOUT_PATH}`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.8,
-    },
-    ...(plan.notablePeopleFeatureId
-      ? [
-          {
-            url: `${baseUrl}${NOTABLE_PEOPLE_PATH}`,
-            lastModified: new Date(),
-            changeFrequency: 'monthly' as const,
-            priority: 0.7,
-          },
-        ]
-      : []),
-    {
-      url: `${baseUrl}${ARCHIVE_PATH}`,
-      lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/privacy`,
-      lastModified: new Date(),
-      changeFrequency: 'yearly',
-      priority: 0.2,
-    },
-  ];
-
-  return routes;
+  return buildSitemapEntries({
+    baseUrl: SITE_URL,
+    hasNotablePeople: Boolean(plan.notablePeopleFeatureId),
+    posts,
+    phaseIds: ((sections.phases as { id: string }[] | null) ?? []).map((phase) => phase.id),
+  });
 }
