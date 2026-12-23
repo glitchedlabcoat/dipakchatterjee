@@ -9,6 +9,8 @@
 // (Settings -> Sections; see lib/works-labels.ts). The section's "Read
 // More" goes to the full archive (/notable-works), which uses the same
 // labels. No arrows on any "Read More" (owner's decision, 2026-12-21).
+// Each card's headline and excerpt carry the post's language
+// (lib/content-language.ts); the date and "Read More" stay English.
 
 import Link from "next/link";
 import MediaPlayer from "@/components/MediaPlayer";
@@ -17,13 +19,8 @@ import type { PostWithMedia } from "@/types/domain";
 import { formatPostDate } from "@/lib/post-date";
 import type { WorksLabels } from "@/lib/works-labels";
 import { ARCHIVE_PATH } from "@/lib/site-links";
-
-const EXCERPT_LENGTH = 140;
-
-function excerpt(body: string) {
-  if (body.length <= EXCERPT_LENGTH) return body;
-  return `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
-}
+import { excerpt } from "@/lib/post-cards";
+import { postLanguage } from "@/lib/content-language";
 
 function PostCard({ post }: { post: PostWithMedia }) {
   // The dedicated thumbnail (Admin -> Posts -> edit) takes priority on
@@ -31,6 +28,7 @@ function PostCard({ post }: { post: PostWithMedia }) {
   // media item when no thumbnail has been set.
   const media = post.post_media[0];
   const cardImageUrl = post.thumbnail_url ?? media?.public_url;
+  const lang = postLanguage(post);
 
   return (
     <article className="h-full bg-black/20 border border-white/10 rounded-lg overflow-hidden flex flex-col">
@@ -48,11 +46,15 @@ function PostCard({ post }: { post: PostWithMedia }) {
         </p>
 
         {post.title && (
-          <h3 className="font-display text-xl text-white mt-2">{post.title}</h3>
+          <h3 lang={lang} className="font-display text-xl text-white mt-2">
+            {post.title}
+          </h3>
         )}
 
         {post.body && (
-          <p className="mt-3 text-sm text-paper-100/70 leading-relaxed">{excerpt(post.body)}</p>
+          <p lang={lang} className="mt-3 text-sm text-paper-100/70 leading-relaxed">
+            {excerpt(post.body)}
+          </p>
         )}
 
         <Link

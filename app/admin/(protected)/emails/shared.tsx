@@ -4,7 +4,7 @@
 // both server and client components can use them).
 
 import Link from "next/link";
-import { Settings } from "lucide-react";
+import { Palette, Settings } from "lucide-react";
 import { formatInZone } from "@/lib/email/schedule";
 
 export const DISPLAY_TIME_ZONE = "Asia/Kolkata";
@@ -17,7 +17,8 @@ export function formatWhen(iso: string | null | undefined, timeZone = DISPLAY_TI
 }
 
 // The six sections. Settings (sender, notifications, reminders, system
-// email history) is a secondary link, not a section.
+// email history) and Appearance (how every email looks) are secondary
+// links, not sections.
 const TABS = [
   { id: "inbox", href: "/admin/emails", label: "Inbox", count: "unread" },
   { id: "drafts", href: "/admin/emails/drafts", label: "Drafts", count: "drafts" },
@@ -27,7 +28,7 @@ const TABS = [
   { id: "new", href: "/admin/emails/new", label: "New Message", count: null },
 ] as const;
 
-export type EmailsTab = (typeof TABS)[number]["id"] | "settings";
+export type EmailsTab = (typeof TABS)[number]["id"] | "settings" | "appearance";
 export type EmailsCounts = { unread?: number; drafts?: number; outbox?: number };
 
 export function EmailsHeaderView({
@@ -76,16 +77,28 @@ export function EmailsHeaderView({
             );
           })}
         </nav>
-        <Link
-          href="/admin/emails/settings"
-          aria-current={active === "settings" ? "page" : undefined}
-          className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md border transition-colors ${
-            active === "settings" ? "border-navy-900 bg-navy-900 text-white" : "border-line text-ink-600 hover:border-navy-900/40"
-          }`}
-        >
-          <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-          Settings
-        </Link>
+        <div className="flex flex-wrap gap-1.5">
+          <Link
+            href="/admin/emails/appearance"
+            aria-current={active === "appearance" ? "page" : undefined}
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md border transition-colors ${
+              active === "appearance" ? "border-navy-900 bg-navy-900 text-white" : "border-line text-ink-600 hover:border-navy-900/40"
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" aria-hidden="true" />
+            Appearance
+          </Link>
+          <Link
+            href="/admin/emails/settings"
+            aria-current={active === "settings" ? "page" : undefined}
+            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-md border transition-colors ${
+              active === "settings" ? "border-navy-900 bg-navy-900 text-white" : "border-line text-ink-600 hover:border-navy-900/40"
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+            Settings
+          </Link>
+        </div>
       </div>
     </div>
   );

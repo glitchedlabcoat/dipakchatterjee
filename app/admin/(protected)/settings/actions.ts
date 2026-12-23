@@ -8,6 +8,7 @@ import { TAG_SETTINGS, revalidatePublicPages, revalidatePublicTag } from "@/lib/
 import { deleteStoredMedia } from "@/lib/storage-delete";
 import { SITE_BUCKET } from "@/types/domain";
 import { WORKS_HEADING_MAX, WORKS_TITLE_MAX } from "@/lib/works-labels";
+import { DATABASE_UPDATE_NEEDED, isMissingColumnError } from "@/lib/missing-column";
 
 // Every `site_settings` mutation below revalidates just TAG_SETTINGS
 // rather than the whole public cache (revalidatePublicPages()) — see
@@ -231,39 +232,59 @@ export async function updateBrandingText(input: BrandingTextInput) {
 
 export type SeoSettingsInput = {
   site_title: string;
+  /** The homepage's own <title>; "" keeps the search title there (site_settings.home_title). */
+  home_title: string;
   meta_description: string;
   search_tags: string[];
 };
+
+const HOME_TITLE_MAX = 120;
 
 // Drives the browser tab <title>, the Google search snippet (title +
 // description), metadata.keywords, and the JSON-LD @graph's
 // alternateName/keywords, all via app/(site)/layout.tsx's
 // generateMetadata — see SeoSnippetForm.tsx for the live preview shown
 // alongside this.
+//
+// home_title (R-06) arrives with
+// supabase/migrations/20261223000000_post_language_and_home_title.sql.
+// Until it is applied, a save with the homepage title left blank still
+// goes through without that column; one that sets it says the database
+// update is missing.
 export async function updateSeoSettings(input: SeoSettingsInput) {
   const { supabase, user } = await requireAdmin();
 
   const siteTitle = input.site_title.trim();
   if (!siteTitle) throw new Error("Search title can't be blank.");
 
+  const homeTitle = input.home_title.replace(/\s+/g, " ").trim();
+  if (homeTitle.length > HOME_TITLE_MAX) {
+    throw new Error(`The homepage title must be ${HOME_TITLE_MAX} characters or fewer.`);
+  }
+
   const tags = input.search_tags.map((t) => t.trim()).filter(Boolean);
 
-  const { error } = await supabase
-    .from("site_settings")
-    .update({
-      site_title: siteTitle,
-      meta_description: input.meta_description.trim() || null,
-      search_tags: tags,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", "default");
+  const patch = {
+    site_title: siteTitle,
+    meta_description: input.meta_description.trim() || null,
+    search_tags: tags,
+    updated_at: new Date().toISOString(),
+  };
+  const save = (values: typeof patch & { home_title?: string | null }) =>
+    supabase.from("site_settings").update(values).eq("id", "default");
+
+  let { error } = await save({ ...patch, home_title: homeTitle || null });
+  if (isMissingColumnError(error, ["home_title"])) {
+    if (homeTitle) throw new Error(`Homepage title: ${DATABASE_UPDATE_NEEDED}`);
+    ({ error } = await save(patch));
+  }
 
   if (error) throw new Error(error.message);
 
   await logDashboardActivity(supabase, user, {
     action: "UPDATE_SETTINGS",
     entityType: "settings",
-    details: `Updated SEO snippet (title "${siteTitle}")`,
+    details: `Updated SEO snippet (title "${siteTitle}"${homeTitle ? `, homepage title "${homeTitle}"` : ""})`,
   });
 
   revalidatePath("/admin/settings");

@@ -15,7 +15,7 @@ import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { createPublicClient } from "@/utils/supabase/public";
 import { getSiteSettings } from "@/lib/queries/settings";
-import { textSnippet } from "@/lib/page-descriptions";
+import { plainTextSnippet } from "@/lib/page-descriptions";
 import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
 import { PUBLIC_CACHE_TAG, PUBLIC_REVALIDATE_SECONDS, createTrackedCache } from "@/lib/cache";
 import type { Phase, PhasePhoto } from "@/types/domain";
@@ -52,7 +52,7 @@ export async function generateMetadata({
     title,
     alternates: { canonical: `/phases/${id}` },
     // The share card's text is the start of the admin-written summary.
-    openGraph: pageOpenGraph(siteSocial(settings), { path: `/phases/${id}`, title, description: textSnippet(summary) }),
+    openGraph: pageOpenGraph(siteSocial(settings), { path: `/phases/${id}`, title, description: plainTextSnippet(summary) }),
   };
 }
 

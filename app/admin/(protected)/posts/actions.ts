@@ -8,6 +8,8 @@ import { logDashboardActivity } from "@/lib/activity-log";
 import { TAG_POST_ITEM, TAG_POSTS_LIST, revalidatePublicTag } from "@/lib/cache";
 import { deleteStoredMedia, deleteStoredMediaBatch } from "@/lib/storage-delete";
 import { parseValidDate } from "@/lib/safe-date";
+import { DEFAULT_CONTENT_LANGUAGE, oneLine, toContentLanguage, type ContentLanguage } from "@/lib/content-language";
+import { DATABASE_UPDATE_NEEDED, isMissingColumnError } from "@/lib/missing-column";
 import { POST_BUCKET, type MediaKind, type PostLink } from "@/types/domain";
 
 // `input.published_at` traces back to an admin's datetime-local/date
@@ -48,7 +50,32 @@ export type PostFormInput = {
   links: PostLink[];
   /** Seconds, 0-10 (decimals allowed, e.g. 2.5); 0 disables the image carousel's auto-advance (manual arrows/dots only). */
   slideshow_interval: number;
+  /** The language the title and text are written in: "bn" (Bengali, the default) or "en". */
+  language: ContentLanguage;
+  /** An English headline the admin wrote, or "" for none. Ignored for an English post. */
+  title_en: string;
 };
+
+// posts.language and posts.title_en arrive with
+// supabase/migrations/20261223000000_post_language_and_home_title.sql.
+// Until it is applied, a post that keeps the defaults (Bengali, no English
+// headline) still saves, without the two columns; one that sets either
+// gets a plain "database update needed" message instead.
+const LANGUAGE_COLUMNS = ["language", "title_en"] as const;
+const ENGLISH_HEADLINE_MAX = 200;
+
+function languageFields(input: PostFormInput): { language: ContentLanguage; title_en: string | null } {
+  const language = toContentLanguage(input.language);
+  const english = language === "bn" ? oneLine(input.title_en) : "";
+  if (english.length > ENGLISH_HEADLINE_MAX) {
+    throw new Error(`The English headline must be ${ENGLISH_HEADLINE_MAX} characters or fewer.`);
+  }
+  return { language, title_en: english || null };
+}
+
+function keepsLanguageDefaults(fields: { language: ContentLanguage; title_en: string | null }) {
+  return fields.language === DEFAULT_CONTENT_LANGUAGE && fields.title_en === null;
+}
 
 function clampSlideshowInterval(value: number) {
   return Math.min(10, Math.max(0, Math.round(value)));
@@ -56,26 +83,31 @@ function clampSlideshowInterval(value: number) {
 
 export async function createPost(input: PostFormInput) {
   const { supabase, user } = await requireAdmin();
+  const language = languageFields(input);
 
-  const { data, error } = await supabase
-    .from("posts")
-    .insert({
-      title: input.title || null,
-      body: input.body || null,
-      // Omitted (not just null) so the column's `default now()` applies
-      // when the admin leaves the picker untouched/cleared (or typed
-      // something unparseable — see toValidPublishedAt above).
-      ...toValidPublishedAt(input.published_at),
-      show_published_time: input.show_published_time,
-      is_published: input.is_published,
-      links: input.links,
-      slideshow_interval: clampSlideshowInterval(input.slideshow_interval),
-      created_by: user.id,
-    })
-    .select("id")
-    .single();
+  const row = {
+    title: input.title || null,
+    body: input.body || null,
+    // Omitted (not just null) so the column's `default now()` applies
+    // when the admin leaves the picker untouched/cleared (or typed
+    // something unparseable — see toValidPublishedAt above).
+    ...toValidPublishedAt(input.published_at),
+    show_published_time: input.show_published_time,
+    is_published: input.is_published,
+    links: input.links,
+    slideshow_interval: clampSlideshowInterval(input.slideshow_interval),
+    created_by: user.id,
+  };
+  const insert = (values: typeof row & Partial<typeof language>) =>
+    supabase.from("posts").insert(values).select("id").single();
 
-  if (error) throw new Error(error.message);
+  let { data, error } = await insert({ ...row, ...language });
+  if (isMissingColumnError(error, LANGUAGE_COLUMNS)) {
+    if (!keepsLanguageDefaults(language)) throw new Error(`Language and English headline: ${DATABASE_UPDATE_NEEDED}`);
+    ({ data, error } = await insert(row));
+  }
+
+  if (error || !data) throw new Error(error?.message ?? "The post could not be created.");
 
   await logDashboardActivity(supabase, user, {
     action: "CREATE_POST",
@@ -91,19 +123,24 @@ export async function createPost(input: PostFormInput) {
 
 export async function updatePost(id: string, input: PostFormInput) {
   const { supabase, user } = await requireAdmin();
+  const language = languageFields(input);
 
-  const { error } = await supabase
-    .from("posts")
-    .update({
-      title: input.title || null,
-      body: input.body || null,
-      ...toValidPublishedAt(input.published_at),
-      show_published_time: input.show_published_time,
-      is_published: input.is_published,
-      links: input.links,
-      slideshow_interval: clampSlideshowInterval(input.slideshow_interval),
-    })
-    .eq("id", id);
+  const patch = {
+    title: input.title || null,
+    body: input.body || null,
+    ...toValidPublishedAt(input.published_at),
+    show_published_time: input.show_published_time,
+    is_published: input.is_published,
+    links: input.links,
+    slideshow_interval: clampSlideshowInterval(input.slideshow_interval),
+  };
+  const update = (values: typeof patch & Partial<typeof language>) => supabase.from("posts").update(values).eq("id", id);
+
+  let { error } = await update({ ...patch, ...language });
+  if (isMissingColumnError(error, LANGUAGE_COLUMNS)) {
+    if (!keepsLanguageDefaults(language)) throw new Error(`Language and English headline: ${DATABASE_UPDATE_NEEDED}`);
+    ({ error } = await update(patch));
+  }
 
   if (error) throw new Error(error.message);
 

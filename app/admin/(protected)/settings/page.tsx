@@ -240,6 +240,7 @@ export default async function SettingsPage({
           <>
             <SeoSnippetForm
               siteTitle={s?.site_title ?? "Janatar Dipak"}
+              homeTitle={s?.home_title ?? ""}
               metaDescription={s?.meta_description ?? ""}
               searchTags={s?.search_tags ?? []}
             />

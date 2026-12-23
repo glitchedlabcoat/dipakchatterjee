@@ -8,6 +8,71 @@ rewritten.
 
 --------------------
 
+[v1.29.0] - 2026-12-23
+
+R-06 and R-09 of the SEO roadmap, Bengali-first, plus dashboard
+controls for how emails look. Two additive migrations, applied to the
+live database on 2026-12-23 (defaults only). No new environment
+variable. Email provider, sender, delivery, webhooks and authentication
+are unchanged.
+
+* Changed: post pages use the full headline (postHeadline(), one line,
+  "Update" when empty) for <title> and og:title. Reverses v1.27.0's
+  shortened <title>; lib/truncate-title.ts deleted.
+* Changed: name spelling is চট্টোপাধ্যায় in Bengali (as 260 of 302
+  published posts already write it) and "Chatterjee" in English. No
+  post was rewritten.
+* Added: lib/content-language.ts. <html lang="en"> stays; post
+  headlines, bodies and card excerpts carry lang from posts.language
+  (bn unless exactly "en"); hero and About text get lang="bn" by script;
+  og:locale bn_IN or en_IN per post. No hreflang.
+* Added: posts.language (default 'bn') and posts.title_en (optional,
+  1-200, admin-written, Bengali posts only, never generated or shown
+  blank) in the post form. Saves with the defaults work before the
+  migration; other values are refused with "needs a database update".
+* Added: optional site_settings.home_title (1-120) in Settings > Search
+  snippet, the homepage's absolute <title> and og:title; blank keeps
+  today's title. No wording invented; owner wording still needed for
+  the homepage title and hero headline.
+* Added: email_settings.appearance_* columns and lib/email/appearance.ts
+  (logo, logo size, show-name, header and accent #RRGGBB, footer text
+  up to 300, website link), validated on save and on load. A shared
+  header and footer in lib/email/templates.ts apply to receipts,
+  notifications, reminders, compose, replies, test emails and the login
+  code (lib/email/otp-template.ts). Defaults reproduce the old emails.
+* Added: Admin > Emails > Appearance: logo upload (PNG/JPG/GIF, 1 MB,
+  16-4000 px, site-media/email-logo/), colours, footer, link, live
+  preview of all six emails, Save / Discard changes / Restore defaults,
+  instructions. saveEmailAppearance() checks requireAdmin() and the
+  logo's origin and deletes a replaced logo.
+* Added: unit tests (content-language, email-appearance; additions to
+  email-boundaries, otp-brevo, post-cards, social-metadata). The card
+  test now expects R-05's excerpt limit (140 including the "…").
+  291/291 pass; tsc, eslint and next build clean.
+* Database: 20261223000000_post_language_and_home_title.sql and
+  20261223010000_email_appearance.sql applied to the live project
+  2026-12-23 13:07 IST (one transaction, linked CLI); verified. Not
+  recorded in supabase_migrations (existing history drift).
+
+--------------------
+
+[v1.28.0] - 2026-12-23
+
+Bengali-safe text snippets for search descriptions and post excerpts.
+Markdown is removed and text ends on Bengali word boundaries, with a
+grapheme-safe fallback. One helper now powers post metadata, the About
+description, phase previews, archive cards and the homepage feed.
+
+* Changed: lib/page-descriptions.ts - plainTextSnippet() strips common
+  Markdown syntax, normalizes whitespace and truncates with
+  Intl.Segmenter("bn", { granularity: "word" }); if the first word is
+  longer than the limit, it falls back to grapheme boundaries.
+* Changed: post meta and Open Graph descriptions, /about, phase Open
+  Graph descriptions, archive card excerpts and PostsFeed use the shared
+  helper. Removed PostsFeed's duplicate excerpt implementation.
+
+--------------------
+
 [v1.27.0] - 2026-12-23
 
 The four P1 items of the 18 Dec 2026 SEO audit (R-01 to R-04). Each

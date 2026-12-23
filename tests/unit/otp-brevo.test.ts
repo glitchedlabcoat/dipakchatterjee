@@ -18,7 +18,8 @@ const OWNER_EMAIL = "owner@example.org";
 const KEY = "xkeysib-TEST-not-real";
 
 type Row = Record<string, unknown>;
-const tables: Record<string, Row[]> = { admin_otp_codes: [], profiles: [] };
+// email_settings holds the saved email appearance (Admin > Emails > Appearance).
+const tables: Record<string, Row[]> = { admin_otp_codes: [], profiles: [], email_settings: [] };
 let nextId = 1;
 
 // Just enough of the supabase-js query builder for lib/otp-login.ts.
@@ -64,7 +65,11 @@ mockModule("@/utils/supabase/admin", { createServiceClient: () => ({ from }) });
 const { requestLoginOtp, verifyLoginOtp } = await import("@/lib/otp-login");
 const { OTP_MAX_ATTEMPTS } = await import("@/lib/otp");
 
-type Sent = { url: string; headers: Record<string, string>; body: { to: { email: string }[]; subject: string; textContent: string; sender: { email: string } } };
+type Sent = {
+  url: string;
+  headers: Record<string, string>;
+  body: { to: { email: string }[]; subject: string; textContent: string; htmlContent: string; sender: { email: string } };
+};
 let sent: Sent[] = [];
 let answer: () => Response = () => new Response(JSON.stringify({ messageId: "<otp@smtp-relay.mailin.fr>" }), { status: 201 });
 globalThis.fetch = (async (url: string, init: RequestInit) => {
@@ -80,6 +85,7 @@ function reset(userId: string) {
     { id: userId, is_admin: false, email: ADMIN_EMAIL, phone: null },
   ];
   sent = [];
+  tables.email_settings = [];
   answer = () => new Response(JSON.stringify({ messageId: "<otp@smtp-relay.mailin.fr>" }), { status: 201 });
   process.env.BREVO_API_KEY = KEY;
   process.env.BREVO_FROM_EMAIL = "Dipak Chatterjee <mail@janatardipak.com>";
@@ -236,4 +242,39 @@ test("in production with a Brevo key but no BREVO_FROM_EMAIL, login also fails c
   }
   assert.equal(sent.length, 0, "no request reaches Brevo, or anywhere else");
   assert.ok(!/login code is: \d/.test(lines.join("\n")));
+});
+
+test("the login code email uses the saved email appearance, and the original look without one", async () => {
+  reset("u13");
+  await requestLoginOtp("u13");
+  const plain = sent[0].body;
+  assert.ok(plain.htmlContent.includes("#151F33"), "original navy header");
+  assert.ok(!plain.htmlContent.includes("<img"), "no logo");
+
+  reset("u14");
+  tables.email_settings = [
+    {
+      id: "default",
+      appearance_logo_url: "https://media.example.org/site-media/email-logo/logo.png",
+      appearance_logo_path: "site-media/email-logo/logo.png",
+      appearance_logo_width: 200,
+      appearance_logo_height: 100,
+      appearance_logo_size: "small",
+      appearance_show_brand_name: false,
+      appearance_header_color: "#0B3D2E",
+      appearance_accent_color: "#F2C14E",
+      appearance_footer_text: "Office of Dipak Chatterjee",
+      appearance_show_website_link: false,
+    },
+  ];
+  await requestLoginOtp("u14");
+  const styled = sent[0].body;
+  const code = codeFrom(styled.subject);
+  assert.ok(styled.htmlContent.includes('src="https://media.example.org/site-media/email-logo/logo.png"'));
+  assert.ok(styled.htmlContent.includes('alt="Dipak Chatterjee"'), "the name stands in when images are hidden");
+  assert.ok(styled.htmlContent.includes("#0B3D2E"), "saved header colour");
+  assert.ok(styled.htmlContent.includes("Office of Dipak Chatterjee"));
+  assert.ok(styled.textContent.includes(code), "the plain-text version still has the code");
+  assert.ok(styled.textContent.endsWith("Office of Dipak Chatterjee"), "and the footer text");
+  assert.ok(styled.textContent.includes("Never share it with"), "the safety notice stays");
 });

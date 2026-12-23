@@ -17,6 +17,7 @@
 
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
+import { langAttribute, scriptLanguage } from "@/lib/content-language";
 
 const CLAMP_LINES = 5;
 
@@ -68,7 +69,12 @@ export default function HeroBio({
   return (
     <div className={className}>
       <div className="relative overflow-hidden" style={heights ? { maxHeight: heights.collapsed } : undefined}>
-        <p ref={paragraphRef} className={`${textClassName} ${heights ? "" : "line-clamp-5"}`}>
+        {/* lang="bn" when the bio is written in Bengali; "Read More" stays English. */}
+        <p
+          ref={paragraphRef}
+          lang={langAttribute(scriptLanguage(text))}
+          className={`${textClassName} ${heights ? "" : "line-clamp-5"}`}
+        >
           {text}
         </p>
 

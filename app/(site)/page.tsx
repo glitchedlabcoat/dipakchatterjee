@@ -46,7 +46,8 @@ import { ABOUT_PATH, NOTABLE_PEOPLE_PATH, publicLinks } from "@/lib/site-links";
 import { heroContent, HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import { worksLabels } from "@/lib/works-labels";
 import { getPostsListOrEmpty } from "@/lib/queries/posts";
-import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
+import { homeTitle, pageOpenGraph, siteSocial } from "@/lib/social-metadata";
+import { langAttribute, scriptLanguage } from "@/lib/content-language";
 import type { CtaButton, FeatureWithMedia, Organization, Phase, SiteSettings } from "@/types/domain";
 import FeatureSection from "@/components/features/FeatureSection";
 import PostsFeed from "@/components/posts/PostsFeed";
@@ -58,18 +59,25 @@ import HeroBio from "@/components/HeroBio";
 import DesktopHero from "@/components/DesktopHero";
 import { featureIdFromKey, phaseIdFromKey, ORGANIZATIONS_SECTION_KEY, POSTS_SECTION_KEY } from "@/lib/homepage-layout";
 
-// Title and description still come from app/(site)/layout.tsx's
-// generateMetadata (settings-driven). This adds the homepage's own
-// canonical, which used to live as a blanket default on the root layout,
-// and its own Open Graph: the homepage is now the only page whose og:url is
-// the site root (lib/social-metadata.ts; the layout's has no url).
+// The description still comes from app/(site)/layout.tsx's
+// generateMetadata (settings-driven). The title is the layout's default,
+// the search title (site_title), unless Settings -> Search snippet sets a
+// homepage title (site_settings.home_title, R-06): that one is
+// title.absolute, so the search title stays the short " - ..." suffix of
+// every other page. This also adds the homepage's own canonical, which
+// used to live as a blanket default on the root layout, and its own Open
+// Graph: the homepage is now the only page whose og:url is the site root
+// (lib/social-metadata.ts; the layout's has no url).
 export async function generateMetadata(): Promise<Metadata> {
-  const site = siteSocial(await getSiteSettings());
+  const settings = await getSiteSettings();
+  const site = siteSocial(settings);
+  const title = homeTitle(settings);
   return {
+    ...(title ? { title: { absolute: title } } : {}),
     alternates: {
       canonical: "/",
     },
-    openGraph: pageOpenGraph(site, { path: "/", title: site.siteName }),
+    openGraph: pageOpenGraph(site, { path: "/", title: title ?? site.siteName }),
   };
 }
 
@@ -145,7 +153,11 @@ export default async function HomePage() {
             <div className="absolute inset-0 bg-gradient-to-t from-navy-900 via-navy-900/30 to-transparent" />
 
             <div className="absolute inset-x-0 bottom-0 px-5 pb-6">
-              <h1 id="hero-heading-mobile" className="font-display text-4xl leading-[1.1] text-white">
+              <h1
+                id="hero-heading-mobile"
+                lang={langAttribute(scriptLanguage(headline))}
+                className="font-display text-4xl leading-[1.1] text-white"
+              >
                 {headline}
               </h1>
             </div>

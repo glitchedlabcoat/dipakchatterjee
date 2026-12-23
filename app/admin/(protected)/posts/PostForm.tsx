@@ -18,6 +18,7 @@ import type { Post, PostLink } from "@/types/domain";
 import type { PostFormInput } from "./actions";
 import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 import { getEmbedInfo } from "@/lib/embed";
+import { CONTENT_LANGUAGE_LABELS, CONTENT_LANGUAGES, toContentLanguage } from "@/lib/content-language";
 
 // Deliberately just "non-empty", not a strict URL() format check: an
 // embed/button link should persist whatever the admin typed even if
@@ -39,6 +40,10 @@ const isEmptyOrParseableDate = (value: string | undefined) => !value || !Number.
 
 const postSchema = z.object({
   title: z.string().trim().max(200).optional(),
+  // Bengali unless this post is written in English (lib/content-language.ts).
+  language: z.enum(CONTENT_LANGUAGES),
+  // Written by the admin, never generated; blank shows nothing.
+  title_en: z.string().trim().max(200, "Keep the English headline under 200 characters.").optional(),
   body: z.string().trim().max(20000).optional(),
   published_at: z.string().optional().refine(isEmptyOrParseableDate, "Enter a valid date and time."),
   published_date: z.string().optional().refine(isEmptyOrParseableDate, "Enter a valid date."),
@@ -199,6 +204,9 @@ export default function PostForm({
     resolver: zodResolver(postSchema),
     defaultValues: {
       title: post?.title ?? "",
+      // Absent before the posts.language migration: Bengali, no English headline.
+      language: toContentLanguage(post?.language),
+      title_en: post?.title_en ?? "",
       body: post?.body ?? "",
       published_at: toLocalDatetimeInputValue(post ? new Date(post.published_at) : new Date()),
       published_date: toLocalDateInputValue(post ? new Date(post.published_at) : new Date()),
@@ -218,6 +226,7 @@ export default function PostForm({
   useUnsavedChangesWarning(isDirty);
 
   const showPublishedTime = useWatch({ control, name: "show_published_time" });
+  const language = useWatch({ control, name: "language" });
 
   function submit(values: PostFormValues) {
     setServerError(null);
@@ -225,6 +234,8 @@ export default function PostForm({
       try {
         await onSubmit({
           title: values.title ?? "",
+          language: values.language,
+          title_en: values.language === "bn" ? values.title_en ?? "" : "",
           body: values.body ?? "",
           published_at: values.show_published_time
             ? values.published_at ?? ""
@@ -261,6 +272,48 @@ export default function PostForm({
         />
         {errors.title && <p className="text-xs text-rust mt-1.5">{errors.title.message}</p>}
       </div>
+
+      <div>
+        <label htmlFor="language" className="block text-sm font-medium text-navy-900 mb-1.5">
+          Language of the title and description
+        </label>
+        <select
+          id="language"
+          {...register("language")}
+          className="rounded-md border border-line bg-white px-3 py-2.5 text-sm text-ink focus:border-saffron focus:outline-none"
+        >
+          {CONTENT_LANGUAGES.map((code) => (
+            <option key={code} value={code}>
+              {CONTENT_LANGUAGE_LABELS[code]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-ink-400 mt-1.5">
+          Keep <strong>Bengali</strong> for every post written in Bengali (the default). Choose English only for a post
+          written in English. This tells browsers, screen readers and search engines which language the text is in;
+          nothing is translated.
+        </p>
+      </div>
+
+      {language === "bn" && (
+        <div>
+          <label htmlFor="title_en" className="block text-sm font-medium text-navy-900 mb-1.5">
+            English headline <span className="font-normal text-ink-400">(optional)</span>
+          </label>
+          <input
+            id="title_en"
+            lang="en"
+            {...register("title_en")}
+            className="w-full rounded-md border border-line bg-white px-4 py-3 text-sm text-ink focus:border-saffron focus:outline-none"
+          />
+          <p className="text-xs text-ink-400 mt-1.5">
+            Shown in smaller type under the Bengali title on the post&apos;s own page, marked as English. Write it
+            yourself only if you want one; leave it blank to show nothing. It is never filled in or translated
+            automatically, and the Bengali title stays the post&apos;s title in search results and when shared.
+          </p>
+          {errors.title_en && <p className="text-xs text-rust mt-1.5">{errors.title_en.message}</p>}
+        </div>
+      )}
 
       <div>
         <div className="flex items-center justify-between mb-1.5">

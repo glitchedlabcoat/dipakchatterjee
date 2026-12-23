@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 const {
   DEFAULT_META_DESCRIPTION,
   DEFAULT_SITE_TITLE,
+  homeTitle,
   pageOpenGraph,
+  postHeadline,
   postOpenGraph,
   postShareImage,
   siteOpenGraph,
@@ -120,4 +122,27 @@ test("a post without a title, text or dates still gets a complete card", () => {
   assert.equal(og.description, "Site description.");
   assert.equal("publishedTime" in og, false);
   assert.equal("modifiedTime" in og, false);
+});
+
+test("a post's page title is its whole headline on one line, however long", () => {
+  // The longest live headline is 193 characters; none is shortened.
+  const long = "চাঁচল বিধানসভার উন্নয়নে দীপক চট্টোপাধ্যায়ের উদ্যোগে ".repeat(5).trim();
+  assert.equal(postHeadline(long), long);
+  assert.equal(postHeadline("  প্রথম লাইন\n  দ্বিতীয় লাইন  "), "প্রথম লাইন দ্বিতীয় লাইন");
+  assert.equal(postHeadline(null), "Update");
+  assert.equal(postHeadline("   "), "Update");
+});
+
+test("the homepage title is the one set in Settings, or null to keep the site title", () => {
+  assert.equal(homeTitle({ home_title: "  জনতার দীপক  " }), "জনতার দীপক");
+  assert.equal(homeTitle({ home_title: "" }), null);
+  assert.equal(homeTitle({ home_title: null }), null);
+  assert.equal(homeTitle({}), null, "before the migration the column is missing");
+  assert.equal(homeTitle(null), null);
+});
+
+test("a post marked English shares with the en_IN locale; anything else is bn_IN", () => {
+  assert.equal(postOpenGraph(site, post({ language: "en", title: "Awareness drive in Chanchal" })).locale, "en_IN");
+  assert.equal(postOpenGraph(site, post({ language: "bn" })).locale, "bn_IN");
+  assert.equal(postOpenGraph(site, post({ language: "fr" })).locale, "bn_IN");
 });

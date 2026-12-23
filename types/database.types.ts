@@ -234,6 +234,11 @@ export type Database = {
       // email_inbound, email_messages, email_settings: added by hand from
       // supabase/migrations/20261017000000_email_system.sql (not yet
       // applied live). Regenerate with `npm run update-types` once it is.
+      // email_settings.appearance_*: added by hand from
+      // supabase/migrations/20261223010000_email_appearance.sql, and
+      // posts.language/title_en and site_settings.home_title from
+      // 20261223000000_post_language_and_home_title.sql (neither applied
+      // live yet; the code treats the columns as optional until they are).
       email_inbound: {
         Row: {
           attachments: Json
@@ -422,6 +427,16 @@ export type Database = {
       }
       email_settings: {
         Row: {
+          appearance_accent_color: string | null
+          appearance_footer_text: string | null
+          appearance_header_color: string | null
+          appearance_logo_height: number | null
+          appearance_logo_path: string | null
+          appearance_logo_size: string | null
+          appearance_logo_url: string | null
+          appearance_logo_width: number | null
+          appearance_show_brand_name: boolean
+          appearance_show_website_link: boolean
           citizen_confirmation_enabled: boolean
           id: string
           office_notification_email: string | null
@@ -443,6 +458,16 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          appearance_accent_color?: string | null
+          appearance_footer_text?: string | null
+          appearance_header_color?: string | null
+          appearance_logo_height?: number | null
+          appearance_logo_path?: string | null
+          appearance_logo_size?: string | null
+          appearance_logo_url?: string | null
+          appearance_logo_width?: number | null
+          appearance_show_brand_name?: boolean
+          appearance_show_website_link?: boolean
           citizen_confirmation_enabled?: boolean
           id?: string
           office_notification_email?: string | null
@@ -464,6 +489,16 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          appearance_accent_color?: string | null
+          appearance_footer_text?: string | null
+          appearance_header_color?: string | null
+          appearance_logo_height?: number | null
+          appearance_logo_path?: string | null
+          appearance_logo_size?: string | null
+          appearance_logo_url?: string | null
+          appearance_logo_width?: number | null
+          appearance_show_brand_name?: boolean
+          appearance_show_website_link?: boolean
           citizen_confirmation_enabled?: boolean
           id?: string
           office_notification_email?: string | null
@@ -853,6 +888,7 @@ export type Database = {
           id: string
           is_pinned: boolean
           is_published: boolean
+          language: string
           links: Json
           published_at: string
           show_published_time: boolean
@@ -860,6 +896,7 @@ export type Database = {
           thumbnail_path: string | null
           thumbnail_url: string | null
           title: string | null
+          title_en: string | null
           updated_at: string
         }
         Insert: {
@@ -869,6 +906,7 @@ export type Database = {
           id?: string
           is_pinned?: boolean
           is_published?: boolean
+          language?: string
           links?: Json
           published_at?: string
           show_published_time?: boolean
@@ -876,6 +914,7 @@ export type Database = {
           thumbnail_path?: string | null
           thumbnail_url?: string | null
           title?: string | null
+          title_en?: string | null
           updated_at?: string
         }
         Update: {
@@ -885,6 +924,7 @@ export type Database = {
           id?: string
           is_pinned?: boolean
           is_published?: boolean
+          language?: string
           links?: Json
           published_at?: string
           show_published_time?: boolean
@@ -892,6 +932,7 @@ export type Database = {
           thumbnail_path?: string | null
           thumbnail_url?: string | null
           title?: string | null
+          title_en?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -948,6 +989,7 @@ export type Database = {
           gallery_interval_ms: number
           header_name: string | null
           header_subtitle: string | null
+          home_title: string | null
           hero_badge_subtitle: string | null
           hero_badge_title: string | null
           hero_body: string | null
@@ -987,6 +1029,7 @@ export type Database = {
           gallery_interval_ms?: number
           header_name?: string | null
           header_subtitle?: string | null
+          home_title?: string | null
           hero_badge_subtitle?: string | null
           hero_badge_title?: string | null
           hero_body?: string | null
@@ -1026,6 +1069,7 @@ export type Database = {
           gallery_interval_ms?: number
           header_name?: string | null
           header_subtitle?: string | null
+          home_title?: string | null
           hero_badge_subtitle?: string | null
           hero_badge_title?: string | null
           hero_body?: string | null

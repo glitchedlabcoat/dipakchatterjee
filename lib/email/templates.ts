@@ -1,9 +1,17 @@
 // lib/email/templates.ts
 //
 // HTML + plain-text bodies for every email the site sends (the admin
-// login OTP keeps its own template in lib/notify/email.ts). Table layout
-// with inline styles, the same approach as the OTP mail, because that's
-// what email clients reliably render.
+// login code keeps its own body in lib/email/otp-template.ts, with the
+// same header and footer from here). Table layout with inline styles,
+// because that's what email clients reliably render.
+//
+// Appearance (Admin > Emails > Appearance, lib/email/appearance.ts): the
+// header's colour, logo and name, the label colour, a shared footer line
+// and a website link. Every render function takes it as `appearance`
+// (and `siteUrl`, for the link); without it, the original look. Only the
+// presentation changes: each email's own text, including the required
+// notices in its footer, is fixed here. The plain-text body gets the
+// shared footer line and link too, after a "-- " line.
 //
 // Every interpolated value goes through escapeHtml(). What is
 // deliberately never put in any of these emails: a complaint's
@@ -12,9 +20,14 @@
 // Office emails link to the signed-in dashboard instead.
 
 import { formatInZone } from "@/lib/email/schedule";
+import {
+  DEFAULT_EMAIL_APPEARANCE,
+  emailPalette,
+  logoDisplaySize,
+  type EmailAppearance,
+  type EmailPalette,
+} from "@/lib/email/appearance";
 
-const BRAND_NAVY = "#151F33";
-const BRAND_SAFFRON = "#C1832B";
 const MUTED = "#6b7280";
 const TEXT = "#1f2937";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -35,6 +48,98 @@ export function cleanSubject(value: string, max = 200): string {
   return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+/** What every render function accepts besides its own content. */
+export type EmailLook = {
+  /** Admin > Emails > Appearance; the original look when absent. */
+  appearance?: EmailAppearance;
+  /** The website, for the optional link in the footer. */
+  siteUrl?: string;
+};
+
+export type ResolvedLook = {
+  appearance: EmailAppearance;
+  palette: EmailPalette;
+  /** The website link to show, or null (turned off, or no siteUrl). */
+  websiteUrl: string | null;
+};
+
+export function resolveLook(look: EmailLook = {}): ResolvedLook {
+  const appearance = look.appearance ?? DEFAULT_EMAIL_APPEARANCE;
+  return {
+    appearance,
+    palette: emailPalette(appearance),
+    websiteUrl: appearance.showWebsiteLink && look.siteUrl ? look.siteUrl : null,
+  };
+}
+
+function displayHost(url: string): string {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
+/**
+ * The header band's cell: the logo (when there is one) and the name with
+ * its label, e.g. "Dipak Chatterjee | Complaint received". Without a logo
+ * the name always shows; with one, the administrator may hide it. The
+ * logo's alt text is the name, so an email app that blocks images still
+ * shows who it is from.
+ */
+export function headerCellHtml(opts: { brandName: string; tagline: string; look: ResolvedLook; padding?: string }): string {
+  const { appearance, palette } = opts.look;
+  const logo = appearance.logo;
+  const showName = !logo || appearance.showBrandName;
+  const name = showName ? `${escapeHtml(opts.brandName)} ` : "";
+  const label = `<span style="color:${palette.label};font-weight:600;">${showName ? "| " : ""}${escapeHtml(opts.tagline)}</span>`;
+  const text = `<p style="margin:0;font-size:18px;line-height:1.3;color:${palette.onHeader};font-weight:700;">
+                  ${name}${label}
+                </p>`;
+  const cellStyle = `background-color:${palette.header};padding:${opts.padding ?? "22px 32px"};`;
+  if (!logo) {
+    return `<td style="${cellStyle}">
+                ${text}
+              </td>`;
+  }
+  const size = logoDisplaySize(logo, appearance.logoSize);
+  const img = `<img src="${escapeHtml(logo.url)}" width="${size.width}" height="${size.height}" alt="${escapeHtml(
+    opts.brandName
+  )}" style="display:block;border:0;outline:none;text-decoration:none;width:${size.width}px;height:${size.height}px;max-width:100%;color:${
+    palette.onHeader
+  };font-size:16px;font-weight:700;" />`;
+  return `<td style="${cellStyle}">
+                <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+                  <td style="vertical-align:middle;padding-right:14px;">${img}</td>
+                  <td style="vertical-align:middle;">${text}</td>
+                </tr></table>
+              </td>`;
+}
+
+/** The shared footer line and website link, under an email's own footer text; "" when neither is set. */
+export function sharedFooterHtml(look: ResolvedLook): string {
+  const parts: string[] = [];
+  if (look.appearance.footerText) {
+    parts.push(
+      `<p style="margin:10px 0 0;font-size:12px;line-height:1.6;color:${MUTED};">${escapeHtml(look.appearance.footerText).replace(
+        /\n/g,
+        "<br />"
+      )}</p>`
+    );
+  }
+  if (look.websiteUrl) {
+    parts.push(
+      `<p style="margin:10px 0 0;font-size:12px;line-height:1.6;"><a href="${escapeHtml(look.websiteUrl)}" style="color:${
+        look.palette.ink
+      };">${escapeHtml(displayHost(look.websiteUrl))}</a></p>`
+    );
+  }
+  return parts.join("\n");
+}
+
+/** The plain-text body with the shared footer line and website link after a "-- " line (unchanged when neither is set). */
+export function withTextFooter(text: string, look: ResolvedLook): string {
+  const lines = [look.appearance.footerText, look.websiteUrl].filter((line): line is string => Boolean(line));
+  if (lines.length === 0) return text;
+  return `${text.replace(/\s+$/, "")}\n\n-- \n${lines.join("\n")}`;
+}
+
 function paragraph(html: string, extra = ""): string {
   return `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:${TEXT};${extra}">${html}</p>`;
 }
@@ -43,21 +148,30 @@ function smallText(html: string): string {
   return `<p style="margin:0 0 12px;font-size:13px;line-height:1.6;color:${MUTED};">${html}</p>`;
 }
 
-function button(href: string, label: string): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;"><tr><td style="background-color:${BRAND_NAVY};border-radius:8px;">
-<a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 20px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">${escapeHtml(label)}</a>
+function button(href: string, label: string, palette: EmailPalette): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;"><tr><td style="background-color:${palette.header};border-radius:8px;">
+<a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 20px;font-size:14px;font-weight:600;color:${palette.onHeader};text-decoration:none;">${escapeHtml(label)}</a>
 </td></tr></table>`;
 }
 
-function referenceBox(reference: string): string {
+function referenceBox(reference: string, palette: EmailPalette): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;"><tr>
 <td align="center" style="background-color:#f3f4f6;border-radius:10px;padding:20px 12px;">
 <span style="display:block;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:${MUTED};margin-bottom:6px;">Reference number</span>
-<span style="display:inline-block;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:2px;color:${BRAND_NAVY};font-family:'Courier New',Courier,monospace;">${escapeHtml(reference)}</span>
+<span style="display:inline-block;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:2px;color:${palette.ink};font-family:'Courier New',Courier,monospace;">${escapeHtml(reference)}</span>
 </td></tr></table>`;
 }
 
-function layout(opts: { brandName: string; tagline: string; title: string; bodyHtml: string; footerHtml: string }): string {
+function layout(opts: {
+  brandName: string;
+  tagline: string;
+  title: string;
+  bodyHtml: string;
+  /** The email's own footer text (its required notices). */
+  footerHtml: string;
+  look: ResolvedLook;
+}): string {
+  const shared = sharedFooterHtml(opts.look);
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -71,11 +185,7 @@ function layout(opts: { brandName: string; tagline: string; title: string; bodyH
         <td align="center">
           <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:560px;max-width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
             <tr>
-              <td style="background-color:${BRAND_NAVY};padding:22px 32px;">
-                <p style="margin:0;font-size:18px;line-height:1.3;color:#ffffff;font-weight:700;">
-                  ${escapeHtml(opts.brandName)} <span style="color:${BRAND_SAFFRON};font-weight:600;">| ${escapeHtml(opts.tagline)}</span>
-                </p>
-              </td>
+              ${headerCellHtml({ brandName: opts.brandName, tagline: opts.tagline, look: opts.look })}
             </tr>
             <tr>
               <td style="padding:32px;">
@@ -84,7 +194,7 @@ function layout(opts: { brandName: string; tagline: string; title: string; bodyH
             </tr>
             <tr>
               <td style="padding:16px 32px 24px;border-top:1px solid #e5e7eb;">
-                <p style="margin:0;font-size:11px;line-height:1.6;color:#9ca3af;">${opts.footerHtml}</p>
+                <p style="margin:0;font-size:11px;line-height:1.6;color:#9ca3af;">${opts.footerHtml}</p>${shared ? `\n                ${shared}` : ""}
               </td>
             </tr>
           </table>
@@ -97,10 +207,10 @@ function layout(opts: { brandName: string; tagline: string; title: string; bodyH
 
 export type OfficeContact = { email: string | null; address: string | null };
 
-function officeContactHtml(contact: OfficeContact): string {
+function officeContactHtml(contact: OfficeContact, palette: EmailPalette): string {
   const lines: string[] = [];
   if (contact.email) {
-    lines.push(`Email: <a href="mailto:${escapeHtml(contact.email)}" style="color:${BRAND_NAVY};">${escapeHtml(contact.email)}</a>`);
+    lines.push(`Email: <a href="mailto:${escapeHtml(contact.email)}" style="color:${palette.ink};">${escapeHtml(contact.email)}</a>`);
   }
   if (contact.address) lines.push(escapeHtml(contact.address).replace(/\r?\n/g, "<br />"));
   if (lines.length === 0) return "";
@@ -117,27 +227,31 @@ function officeContactText(contact: OfficeContact): string[] {
 // ---------------------------------------------------------------------------
 // Feature A: citizen confirmation
 
-export function renderComplaintReceipt(opts: {
-  brandName: string;
-  reference: string;
-  submittedAt: Date;
-  timeZone: string;
-  office: OfficeContact;
-  siteUrl: string;
-}): RenderedEmail {
+export function renderComplaintReceipt(
+  opts: {
+    brandName: string;
+    reference: string;
+    submittedAt: Date;
+    timeZone: string;
+    office: OfficeContact;
+    siteUrl: string;
+  } & EmailLook
+): RenderedEmail {
+  const look = resolveLook(opts);
+  const { palette } = look;
   const when = formatInZone(opts.submittedAt.getTime(), opts.timeZone);
   const subject = cleanSubject(`We received your complaint (${opts.reference})`);
 
   const bodyHtml = [
     paragraph("Thank you for contacting the office. This email confirms that your complaint has been <strong>received</strong>."),
-    referenceBox(opts.reference),
+    referenceBox(opts.reference, palette),
     paragraph(`<strong>Submitted:</strong> ${escapeHtml(when)}`),
     paragraph("Please keep this reference number. Quote it whenever you contact the office about this complaint."),
     paragraph(
       "This is an acknowledgement of receipt only. It does not mean the complaint has been reviewed, and it does not guarantee any particular outcome or response time. If the office needs more information, it may contact you using the details you provided.",
       `color:${MUTED};font-size:14px;`
     ),
-    officeContactHtml(opts.office),
+    officeContactHtml(opts.office, palette),
   ].join("\n");
 
   const footerHtml = `You are receiving this because this email address was entered on the complaint form at ${escapeHtml(
@@ -163,24 +277,28 @@ export function renderComplaintReceipt(opts: {
 
   return {
     subject,
-    html: layout({ brandName: opts.brandName, tagline: "Complaint received", title: subject, bodyHtml, footerHtml }),
-    text,
+    html: layout({ brandName: opts.brandName, tagline: "Complaint received", title: subject, bodyHtml, footerHtml, look }),
+    text: withTextFooter(text, look),
   };
 }
 
 // ---------------------------------------------------------------------------
 // Feature B: office notification
 
-export function renderOfficeNotification(opts: {
-  brandName: string;
-  reference: string;
-  submittedAt: Date;
-  timeZone: string;
-  adminUrl: string;
-  attachmentCount: number;
-  phoneProvided: boolean;
-  emailProvided: boolean;
-}): RenderedEmail {
+export function renderOfficeNotification(
+  opts: {
+    brandName: string;
+    reference: string;
+    submittedAt: Date;
+    timeZone: string;
+    adminUrl: string;
+    attachmentCount: number;
+    phoneProvided: boolean;
+    emailProvided: boolean;
+  } & EmailLook
+): RenderedEmail {
+  const look = resolveLook(opts);
+  const { palette } = look;
   const when = formatInZone(opts.submittedAt.getTime(), opts.timeZone);
   const subject = cleanSubject(`New complaint ${opts.reference}`);
   const contact = [opts.phoneProvided ? "phone number" : null, opts.emailProvided ? "email address" : null].filter(Boolean);
@@ -190,10 +308,10 @@ export function renderOfficeNotification(opts: {
 
   const bodyHtml = [
     paragraph("A new complaint was submitted through the website."),
-    referenceBox(opts.reference),
+    referenceBox(opts.reference, palette),
     paragraph(`<strong>Submitted:</strong> ${escapeHtml(when)}`),
     paragraph(`${escapeHtml(contactLine)} ${escapeHtml(attachments)}`, `color:${MUTED};font-size:14px;`),
-    button(opts.adminUrl, "Open in the dashboard"),
+    button(opts.adminUrl, "Open in the dashboard", palette),
     smallText(
       "The details are only in the dashboard, which requires you to sign in. They are not included in this email on purpose."
     ),
@@ -221,8 +339,9 @@ export function renderOfficeNotification(opts: {
       title: subject,
       bodyHtml,
       footerHtml: "Automated notification from the website's complaint form. Turn it off under Admin &gt; Emails &gt; Settings.",
+      look,
     }),
-    text,
+    text: withTextFooter(text, look),
   };
 }
 
@@ -237,15 +356,19 @@ function ageLabel(submittedAt: Date, now: Date): string {
   return `${days} day${days === 1 ? "" : "s"} old`;
 }
 
-export function renderReminder(opts: {
-  brandName: string;
-  items: ReminderItem[];
-  total: number;
-  now: Date;
-  timeZone: string;
-  complaintsUrl: string;
-  scheduleLabel: string;
-}): RenderedEmail {
+export function renderReminder(
+  opts: {
+    brandName: string;
+    items: ReminderItem[];
+    total: number;
+    now: Date;
+    timeZone: string;
+    complaintsUrl: string;
+    scheduleLabel: string;
+  } & EmailLook
+): RenderedEmail {
+  const look = resolveLook(opts);
+  const { palette } = look;
   const { items, total } = opts;
   const subject =
     total === 0
@@ -256,8 +379,8 @@ export function renderReminder(opts: {
     .map((item) => {
       const when = formatInZone(item.submittedAt.getTime(), opts.timeZone);
       return `<tr>
-<td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-family:'Courier New',Courier,monospace;font-size:14px;font-weight:700;color:${BRAND_NAVY};white-space:nowrap;">
-<a href="${escapeHtml(item.adminUrl)}" style="color:${BRAND_NAVY};">${escapeHtml(item.reference)}</a></td>
+<td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-family:'Courier New',Courier,monospace;font-size:14px;font-weight:700;color:${palette.ink};white-space:nowrap;">
+<a href="${escapeHtml(item.adminUrl)}" style="color:${palette.ink};">${escapeHtml(item.reference)}</a></td>
 <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${TEXT};">${escapeHtml(when)}</td>
 <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${MUTED};white-space:nowrap;">${escapeHtml(ageLabel(item.submittedAt, opts.now))}</td>
 </tr>`;
@@ -270,7 +393,7 @@ export function renderReminder(opts: {
     total === 0
       ? [
           paragraph("There are <strong>no unresolved complaints</strong> right now. Nothing needs your attention."),
-          button(opts.complaintsUrl, "Open complaints"),
+          button(opts.complaintsUrl, "Open complaints", palette),
         ].join("\n")
       : [
           paragraph(
@@ -285,7 +408,7 @@ export function renderReminder(opts: {
 ${rowsHtml}
 </table>`,
           more > 0 ? smallText(`…and ${more} more in the dashboard.`) : "",
-          button(opts.complaintsUrl, "Open complaints"),
+          button(opts.complaintsUrl, "Open complaints", palette),
           smallText("Each reference opens that complaint in the dashboard, which requires you to sign in."),
         ].join("\n");
 
@@ -317,8 +440,9 @@ ${rowsHtml}
       title: subject,
       bodyHtml,
       footerHtml: `Scheduled reminder (${escapeHtml(opts.scheduleLabel)}). Change or turn it off under Admin &gt; Emails &gt; Settings.`,
+      look,
     }),
-    text,
+    text: withTextFooter(text, look),
   };
 }
 
@@ -336,7 +460,8 @@ export function textToHtml(body: string): string {
     .join("\n");
 }
 
-export function renderPlainMessage(opts: { brandName: string; subject: string; body: string }): RenderedEmail {
+export function renderPlainMessage(opts: { brandName: string; subject: string; body: string } & EmailLook): RenderedEmail {
+  const look = resolveLook(opts);
   const subject = cleanSubject(opts.subject);
   return {
     subject,
@@ -346,18 +471,22 @@ export function renderPlainMessage(opts: { brandName: string; subject: string; b
       title: subject,
       bodyHtml: textToHtml(opts.body),
       footerHtml: `Sent by ${escapeHtml(opts.brandName)}&rsquo;s office.`,
+      look,
     }),
-    text: opts.body.replace(/\r\n?/g, "\n"),
+    text: withTextFooter(opts.body.replace(/\r\n?/g, "\n"), look),
   };
 }
 
-export function renderTestEmail(opts: {
-  brandName: string;
-  sentAt: Date;
-  timeZone: string;
-  /** The provider sending it ("Brevo"), named so the test shows which one works. */
-  providerName?: string | null;
-}): RenderedEmail {
+export function renderTestEmail(
+  opts: {
+    brandName: string;
+    sentAt: Date;
+    timeZone: string;
+    /** The provider sending it ("Brevo"), named so the test shows which one works. */
+    providerName?: string | null;
+  } & EmailLook
+): RenderedEmail {
+  const look = resolveLook(opts);
   const when = formatInZone(opts.sentAt.getTime(), opts.timeZone);
   const via = opts.providerName ? `sending through ${opts.providerName} works` : "sending works";
   const subject = "Test email from the website dashboard";
@@ -372,11 +501,11 @@ export function renderTestEmail(opts: {
         paragraph(`If you can read this, ${escapeHtml(via)}. Sent ${escapeHtml(when)}.`),
       ].join("\n"),
       footerHtml: "Only a signed-in dashboard administrator can send this test, and only to their own address.",
+      look,
     }),
-    text: [
-      "This is a test email sent from Admin > Emails > Settings.",
-      "",
-      `If you can read this, ${via}. Sent ${when}.`,
-    ].join("\n"),
+    text: withTextFooter(
+      ["This is a test email sent from Admin > Emails > Settings.", "", `If you can read this, ${via}. Sent ${when}.`].join("\n"),
+      look
+    ),
   };
 }

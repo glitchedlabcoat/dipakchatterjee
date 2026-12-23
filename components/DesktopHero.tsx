@@ -10,6 +10,7 @@ import HeroBio from "@/components/HeroBio";
 import CtaButtonGroup from "@/components/CtaButtonGroup";
 import { HERO_PORTRAIT_ALT } from "@/lib/hero-content";
 import type { CtaButton } from "@/types/domain";
+import { langAttribute, scriptLanguage } from "@/lib/content-language";
 
 const HEADING_ID = "hero-heading";
 
@@ -44,7 +45,11 @@ export default function DesktopHero({
     // which column ends up taller.
     <div className="max-w-7xl mx-auto px-5 md:px-8 pt-12 md:pt-20 pb-14 md:pb-24 grid md:grid-cols-[1fr_1.35fr] gap-12 md:gap-10 items-start">
       <div>
-        <h1 id={HEADING_ID} className="font-display text-4xl sm:text-5xl md:text-[3.4rem] leading-[1.08] text-navy-900">
+        <h1
+          id={HEADING_ID}
+          lang={langAttribute(scriptLanguage(headline))}
+          className="font-display text-4xl sm:text-5xl md:text-[3.4rem] leading-[1.08] text-navy-900"
+        >
           {headline}
         </h1>
 

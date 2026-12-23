@@ -1,11 +1,15 @@
 // lib/email/settings.ts
 //
 // The non-secret email configuration kept in public.email_settings (one
-// row). Secrets never live here: see lib/email/config.ts.
+// row). Secrets never live here: see lib/email/config.ts. The row's
+// appearance_* columns (how emails look) are read by
+// lib/email/appearance.ts; they're saved separately, from Admin > Emails >
+// Appearance, so this page's save never touches them.
 
 import { z } from "zod";
 import type { EmailSettingsRow } from "@/types/domain";
 import { formatMailbox, isOnDomain, isValidEmail, normalizeEmail, sanitizeDisplayName } from "@/lib/email/address";
+import { appearanceFromRow, DEFAULT_EMAIL_APPEARANCE, type EmailAppearance } from "@/lib/email/appearance";
 import { getDefaultSender, getVerifiedDomain } from "@/lib/email/config";
 import {
   DEFAULT_TIMEZONE,
@@ -31,6 +35,8 @@ export type EmailSettings = {
   schedule: ReminderSchedule;
   scheduleUpdatedAt: string;
   schedulerLastRunAt: string | null;
+  /** How every email looks; the original look until Appearance is saved (or before its migration). */
+  appearance: EmailAppearance;
 };
 
 export function defaultSchedule(now: number = Date.now()): ReminderSchedule {
@@ -58,6 +64,7 @@ export function defaultEmailSettings(now: number = Date.now()): EmailSettings {
     schedule: defaultSchedule(now),
     scheduleUpdatedAt: new Date(now).toISOString(),
     schedulerLastRunAt: null,
+    appearance: { ...DEFAULT_EMAIL_APPEARANCE },
   };
 }
 
@@ -87,6 +94,7 @@ export function settingsFromRow(row: EmailSettingsRow | null, now: number = Date
     },
     scheduleUpdatedAt: row.reminder_schedule_updated_at,
     schedulerLastRunAt: row.scheduler_last_run_at,
+    appearance: appearanceFromRow(row),
   };
 }
 

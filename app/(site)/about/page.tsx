@@ -13,14 +13,15 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getSiteSettings } from "@/lib/queries/settings";
 import { heroContent, HERO_PORTRAIT_ALT } from "@/lib/hero-content";
-import { textSnippet } from "@/lib/page-descriptions";
+import { plainTextSnippet } from "@/lib/page-descriptions";
 import { ABOUT_PATH } from "@/lib/site-links";
 import { pageOpenGraph, siteSocial } from "@/lib/social-metadata";
+import { langAttribute, scriptLanguage } from "@/lib/content-language";
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings();
   const hero = heroContent(settings);
-  const description = textSnippet(hero.body) || undefined;
+  const description = plainTextSnippet(hero.body) || undefined;
   return {
     title: hero.headline,
     description,
@@ -53,8 +54,17 @@ export default async function AboutPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-[1.2fr_0.8fr] gap-10 md:gap-14 items-start">
           <div>
-            <h1 className="font-display text-3xl md:text-4xl text-navy-900 leading-tight">{hero.headline}</h1>
-            <div className="mt-6 space-y-4 text-ink-600 text-base md:text-lg leading-relaxed max-w-2xl">
+            {/* lang="bn" on whichever of the two the admin wrote in Bengali. */}
+            <h1
+              lang={langAttribute(scriptLanguage(hero.headline))}
+              className="font-display text-3xl md:text-4xl text-navy-900 leading-tight"
+            >
+              {hero.headline}
+            </h1>
+            <div
+              lang={langAttribute(scriptLanguage(hero.body))}
+              className="mt-6 space-y-4 text-ink-600 text-base md:text-lg leading-relaxed max-w-2xl"
+            >
               {paragraphs(hero.body).map((p, i) => (
                 <p key={i}>{p}</p>
               ))}

@@ -18,6 +18,13 @@
 //   - No working embed: uploaded media/photos sit beside the text
 //     instead.
 //   - Neither an embed nor uploaded media: the text renders full-width.
+//
+// Language (lib/content-language.ts): the headline and text carry the
+// post's own language (Bengali unless an admin marked the post English),
+// inside the English interface; "Back to Home", the date and the buttons
+// stay English. A Bengali post's English headline, when an admin wrote
+// one, sits under the headline marked lang="en"; without one nothing is
+// shown.
 
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -26,8 +33,9 @@ import ReactMarkdown from "react-markdown";
 import { ExternalLink } from "lucide-react";
 import { getPostById } from "@/lib/queries/posts";
 import { getSiteSettings } from "@/lib/queries/settings";
-import { textSnippet } from "@/lib/page-descriptions";
-import { postOpenGraph, siteSocial } from "@/lib/social-metadata";
+import { plainTextSnippet } from "@/lib/page-descriptions";
+import { postHeadline, postOpenGraph, siteSocial, UNTITLED_POST } from "@/lib/social-metadata";
+import { englishHeadline, postLanguage } from "@/lib/content-language";
 import type { PostLink, PostWithMedia } from "@/types/domain";
 import MediaPlayer from "@/components/MediaPlayer";
 import PostEmbed from "@/components/posts/PostEmbed";
@@ -35,7 +43,6 @@ import PostImageCarousel from "@/components/posts/PostImageCarousel";
 import { getEmbedInfo, type EmbedInfo } from "@/lib/embed";
 import { resolveFacebookUrl } from "@/lib/facebook-resolver";
 import { formatPostDate } from "@/lib/post-date";
-import { truncateTitle } from "@/lib/truncate-title";
 
 export async function generateMetadata({
   params,
@@ -49,13 +56,15 @@ export async function generateMetadata({
   const [post, settings] = await Promise.all([getPostById(id), getSiteSettings()]);
   if (!post) return {};
 
-  // og:url = canonical, og:type article, the full title, the post's own
-  // text and image, and its dates (lib/social-metadata.ts). Only the
-  // <title> tag is shortened. The description is the start of the post's
-  // own text; with none, the layout's site description stays.
+  // og:url = canonical, og:type article, the full headline, the post's
+  // own text and image, its dates and its language (lib/social-metadata.ts).
+  // <title> is the full headline too, followed by the layout's
+  // " - {site title}"; search engines shorten it for display themselves.
+  // The description is the start of the post's own text; with none, the
+  // layout's site description stays.
   return {
-    title: truncateTitle(post.title || "Update"),
-    description: textSnippet(post.body) || undefined,
+    title: postHeadline(post.title),
+    description: plainTextSnippet(post.body) || undefined,
     alternates: { canonical: `/posts/${id}` },
     openGraph: postOpenGraph(siteSocial(settings), post),
   };
@@ -116,6 +125,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   if (!post) notFound();
 
   const typedPost = post;
+  const lang = postLanguage(typedPost);
+  const english = englishHeadline(typedPost);
   const links = (typedPost.links as unknown as PostLink[] | null) ?? [];
   const buttonLinks = links.filter((l) => l.type === "button");
 
@@ -168,12 +179,23 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
             <p className="text-xs text-ink-400 font-medium">
               {formatPostDate(typedPost.published_at, typedPost.show_published_time)}
             </p>
-            <h1 className="font-display text-3xl md:text-4xl text-navy-900 leading-tight mt-2">
-              {typedPost.title || "Update"}
+            {/* The "Update" placeholder of an untitled post is English, so it
+                inherits the page's language instead of the post's. */}
+            <h1
+              lang={typedPost.title ? lang : undefined}
+              className="font-display text-3xl md:text-4xl text-navy-900 leading-tight mt-2"
+            >
+              {typedPost.title || UNTITLED_POST}
             </h1>
 
+            {english && (
+              <p lang="en" className="font-display text-lg md:text-xl text-ink-600 leading-snug mt-3">
+                {english}
+              </p>
+            )}
+
             {typedPost.body && (
-              <div className="mt-8 max-w-none text-ink-600 leading-relaxed [&_p]:leading-relaxed [&_p]:mb-4">
+              <div lang={lang} className="mt-8 max-w-none text-ink-600 leading-relaxed [&_p]:leading-relaxed [&_p]:mb-4">
                 <ReactMarkdown>{typedPost.body}</ReactMarkdown>
               </div>
             )}

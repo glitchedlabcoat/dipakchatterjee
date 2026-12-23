@@ -48,6 +48,148 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.29.0",
+    date: "2026-12-23",
+    title: "Full Bengali post titles, Bengali language markup, and email appearance controls",
+    simple: {
+      summary: [
+        "Post pages now use the whole Bengali headline as the page title in search results and when shared, instead of cutting it short. Post titles and text are marked as Bengali so search engines and screen readers read them correctly. Nothing in existing posts was changed or translated.",
+        "Each post has a language (Bengali by default) and an optional English headline that you write yourself. It shows under the Bengali headline on the post page. Nothing is ever translated automatically, and a blank English headline is never shown.",
+        "Settings > Search snippet has a new, optional Homepage title. Left blank, the homepage keeps its current title. The final wording for the homepage title and the hero headline still needs to come from the owner.",
+        "A new Emails > Appearance page sets the logo, header and accent colours, footer text and website link for every email the site sends: complaint receipts, office notifications, reminders, messages and replies, test emails and login codes. It has a live preview. Until you save, every email looks exactly as before.",
+      ],
+      tutorial: [
+        "The two database updates these features need were applied to the live database on 23 Dec 2026. Nothing changes for visitors until you use the new settings: every post stays Bengali, the homepage title stays blank, and emails keep their current look.",
+        "To add an English headline: open a post, keep the language on Bengali, and fill in \"English headline (optional)\". Choose English as the language only for a post written in English.",
+        "To set a homepage title: Settings > Search snippet > Homepage title. Leave it blank to keep the current one.",
+        "To change how emails look: Emails > Appearance. Upload a PNG, JPG or GIF logo (up to 1 MB), pick colours, add footer text if you like, check the preview, then press Save. Discard changes goes back to what's saved; Restore defaults fills in the original look and needs Save.",
+        "The name is written চট্টোপাধ্যায় in Bengali, as the existing posts already do, and \"Chatterjee\" in English.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "R-06: post <title> went through truncateTitle() (about 31 characters plus \"...\"), so a 109-character median Bengali headline lost most of its words in search results; v1.27.0 kept that for <title> while og:title got the full headline. R-09: <html lang=\"en\"> was the only language signal, so Bengali headlines, bodies and excerpts were declared English. The emails had a fixed navy/saffron look with no logo and no way to change it from the dashboard.",
+      changes: [
+        {
+          type: "changed",
+          text: "R-06: post pages use postHeadline(): the full headline on one line (\"Update\" when there is none), for both <title> (plus the layout's \" - {site title}\" suffix) and og:title. lib/truncate-title.ts is removed (it had no other users). Reverses the shortened <title> kept in v1.27.0.",
+          files: ["lib/social-metadata.ts", "app/(site)/posts/[id]/page.tsx", "lib/truncate-title.ts"],
+        },
+        {
+          type: "added",
+          text: "R-06: optional site_settings.home_title (1-120 characters), edited in Settings > Search snippet, used as the homepage's absolute <title> and og:title. Blank keeps the site title, as before. No wording was invented; the hero headline stays in Settings > Landing, now with neutral help text.",
+          files: [
+            "app/(site)/page.tsx",
+            "app/admin/(protected)/settings/SeoSnippetForm.tsx",
+            "app/admin/(protected)/settings/actions.ts",
+            "app/admin/(protected)/settings/page.tsx",
+            "app/admin/(protected)/settings/LandingForm.tsx",
+          ],
+        },
+        {
+          type: "added",
+          text: "R-09 (Bengali-first content, English interface): new lib/content-language.ts. <html lang=\"en\"> stays because the navigation, forms, dates and admin are English. Post headlines, bodies and card excerpts carry lang from posts.language (Bengali unless explicitly \"en\"); the hero and About text get lang=\"bn\" when their script is Bengali; og:locale is bn_IN or en_IN per post. The English headline is marked lang=\"en\". No hreflang or og:locale:alternate: there are no translated pages.",
+          files: [
+            "lib/content-language.ts",
+            "lib/post-cards.ts",
+            "components/posts/PostsFeed.tsx",
+            "components/posts/NotableWorksArchive.tsx",
+            "components/HeroBio.tsx",
+            "components/DesktopHero.tsx",
+            "app/(site)/about/page.tsx",
+          ],
+        },
+        {
+          type: "added",
+          text: "posts.language ('bn' | 'en', default 'bn') and posts.title_en (optional, 1-200 characters, admin-written, used only on Bengali posts), in the post form. Saving keeps working before the migration while the defaults are kept; a non-default value is refused with \"needs a database update\" (lib/missing-column.ts detects PGRST204/42703 for the named columns).",
+          files: [
+            "supabase/migrations/20261223000000_post_language_and_home_title.sql",
+            "app/admin/(protected)/posts/PostForm.tsx",
+            "app/admin/(protected)/posts/actions.ts",
+            "lib/missing-column.ts",
+            "types/database.types.ts",
+          ],
+        },
+        {
+          type: "added",
+          text: "Email appearance: lib/email/appearance.ts (structured values only: logo URL/key/size, logo size, show-name flag, #RRGGBB header and accent, plain footer text up to 300 characters, website-link flag; validated on save and again on load), stored in new email_settings.appearance_* columns. A shared header (logo with the name as alt text) and footer (escaped text, optional website link) in lib/email/templates.ts apply to receipts, notifications, reminders, compose, replies, test emails and the login code (now in lib/email/otp-template.ts). Text colours are picked for contrast automatically. Plain-text bodies get the footer after a \"-- \" line. With the defaults the emails look exactly as before. Provider, sender, delivery, webhooks and authentication are unchanged.",
+          files: [
+            "supabase/migrations/20261223010000_email_appearance.sql",
+            "lib/email/appearance.ts",
+            "lib/email/templates.ts",
+            "lib/email/otp-template.ts",
+            "lib/email/settings.ts",
+            "lib/email/outbox.ts",
+            "lib/notify/email.ts",
+            "types/database.types.ts",
+          ],
+        },
+        {
+          type: "added",
+          text: "Admin > Emails > Appearance: logo upload (PNG/JPG/GIF, 1 MB, 16-4000 px, to site-media/email-logo/), size, colours with hex fields, footer text, website link, a sandboxed live preview of all six emails (HTML/plain text, phone width), Save / Discard changes / Restore defaults, and instructions. saveEmailAppearance() checks requireAdmin(), accepts only a logo at r2PublicUrl(its key) under the email-logo folder, and deletes the replaced logo; unsaved uploads are deleted by the page.",
+          files: [
+            "app/admin/(protected)/emails/appearance/page.tsx",
+            "app/admin/(protected)/emails/appearance/EmailAppearanceForm.tsx",
+            "app/admin/(protected)/emails/actions.ts",
+            "app/admin/(protected)/emails/shared.tsx",
+            "docs/email-system.md",
+          ],
+        },
+        {
+          type: "changed",
+          text: "Name spelling: চট্টোপাধ্যায় in Bengali (the spelling 260 of 302 published posts already use) and \"Chatterjee\" in English. No post was rewritten, and nothing in this change introduces another Bengali spelling.",
+        },
+        {
+          type: "added",
+          text: "Unit tests for the language helpers, full headlines and homepage title, the og:locale per post, the card language, email appearance (defaults identical, stored values re-checked, escaping, required notices, readable colours, logo sizing), the appearance action (validation, logo origin, replaced-logo deletion, access) and the login code's look. The card test now expects R-05's excerpt limit (140 characters including the \"…\"). Full suite 291/291 passing.",
+          files: [
+            "tests/unit/content-language.test.ts",
+            "tests/unit/email-appearance.test.ts",
+            "tests/unit/email-boundaries.test.ts",
+            "tests/unit/otp-brevo.test.ts",
+            "tests/unit/post-cards.test.ts",
+            "tests/unit/social-metadata.test.ts",
+          ],
+        },
+      ],
+    },
+  },
+  {
+    version: "v1.28.0",
+    date: "2026-12-23",
+    title: "Bengali descriptions and excerpts stay readable",
+    simple: {
+      summary: [
+        "Descriptions and post excerpts now remove Markdown formatting and stop at Bengali word boundaries, so the text shown in search and on cards stays readable.",
+        "The same snippet helper is used for post and phase previews, post cards, the homepage feed, and the About description.",
+      ],
+      tutorial: [
+        "No new setting is needed. Continue writing post and phase text in the admin as usual.",
+        "The sitemap and social previews were handled in v1.27.0; submit the sitemap in Search Console and refresh the most-shared post previews in Facebook's Sharing Debugger if you have not done so yet.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "The previous snippet helper flattened whitespace and truncated at an ASCII space. It did not remove Markdown, and the feed and archive each had a separate character-slicing excerpt that could split Bengali conjuncts or vowel signs.",
+      changes: [
+        {
+          type: "changed",
+          text: "R-05: lib/page-descriptions.ts now exports plainTextSnippet(), which removes common Markdown syntax, normalizes whitespace, and truncates with Intl.Segmenter word boundaries (grapheme fallback for an unusually long first word). Post descriptions and social previews, the About description, phase previews, archive cards and the homepage PostsFeed all use it. The duplicate PostsFeed excerpt was removed.",
+          files: [
+            "lib/page-descriptions.ts",
+            "lib/social-metadata.ts",
+            "app/(site)/posts/[id]/page.tsx",
+            "app/(site)/about/page.tsx",
+            "app/(site)/phases/[id]/page.tsx",
+            "lib/post-cards.ts",
+            "components/posts/PostsFeed.tsx",
+            "tests/unit/page-descriptions.test.ts",
+          ],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.27.0",
     date: "2026-12-23",
     title: "Posts share as themselves, a sitemap with every post, archive pages with their own address, and lighter image loading",

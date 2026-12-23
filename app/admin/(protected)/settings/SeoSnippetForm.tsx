@@ -9,6 +9,12 @@
 // keywords/OpenGraph/JSON-LD) on save — see that file and lib/cache.ts
 // for why the public site sees the change immediately via
 // revalidatePublicPages()/revalidateTag(TAG_SETTINGS).
+//
+// home_title ("Homepage title", optional) is the homepage's <title> alone
+// (app/(site)/page.tsx, title.absolute). Blank keeps the search title
+// there. The search title stays the " - ..." suffix of every other page,
+// so a longer homepage title never lengthens the others. No wording is
+// suggested here: the owner writes it.
 
 "use client";
 
@@ -23,12 +29,14 @@ import { useUnsavedChangesWarning } from "@/lib/useUnsavedChangesWarning";
 const DEFAULT_SITE_TITLE = "Janatar Dipak";
 const SITE_URL = "https://janatardipak.com";
 const TITLE_RECOMMENDED_MAX = 60;
+const HOME_TITLE_MAX = 120;
 const DESCRIPTION_RECOMMENDED_MIN = 140;
 const DESCRIPTION_RECOMMENDED_MAX = 160;
 const MAX_TAGS = 20;
 
 const schema = z.object({
   site_title: z.string().trim().min(1, "Search title can't be blank.").max(80),
+  home_title: z.string().trim().max(HOME_TITLE_MAX, `Keep it under ${HOME_TITLE_MAX} characters.`).optional(),
   meta_description: z.string().trim().max(320, "Keep it under 320 characters.").optional(),
   search_tags: z.array(z.string().trim().min(1)).max(MAX_TAGS),
 });
@@ -62,10 +70,12 @@ function DescriptionCounterHint({ length }: { length: number }) {
 
 export default function SeoSnippetForm({
   siteTitle,
+  homeTitle,
   metaDescription,
   searchTags,
 }: {
   siteTitle: string;
+  homeTitle: string;
   metaDescription: string;
   searchTags: string[];
 }) {
@@ -85,6 +95,7 @@ export default function SeoSnippetForm({
     resolver: zodResolver(schema),
     defaultValues: {
       site_title: siteTitle || DEFAULT_SITE_TITLE,
+      home_title: homeTitle,
       meta_description: metaDescription,
       search_tags: searchTags,
     },
@@ -93,6 +104,8 @@ export default function SeoSnippetForm({
   useUnsavedChangesWarning(isDirty);
 
   const watchedTitle = useWatch({ control, name: "site_title" }) || DEFAULT_SITE_TITLE;
+  const watchedHomeTitle = (useWatch({ control, name: "home_title" }) ?? "").trim();
+  const shownHomeTitle = watchedHomeTitle || watchedTitle;
   const watchedDescription = useWatch({ control, name: "meta_description" }) ?? "";
   const watchedTags = useWatch({ control, name: "search_tags" }) ?? [];
 
@@ -122,6 +135,7 @@ export default function SeoSnippetForm({
       try {
         await updateSeoSettings({
           site_title: values.site_title,
+          home_title: values.home_title ?? "",
           meta_description: values.meta_description ?? "",
           search_tags: values.search_tags,
         });
@@ -157,6 +171,31 @@ export default function SeoSnippetForm({
             className="w-full rounded-md border border-line bg-white px-4 py-3 text-sm text-ink focus:border-saffron focus:outline-none"
           />
           {errors.site_title && <p className="text-xs text-rust mt-1.5">{errors.site_title.message}</p>}
+          <p className="text-xs text-ink-400 mt-1.5">
+            Also the end of every other page&apos;s title, e.g. &ldquo;Page name - {watchedTitle}&rdquo;, so keep it short.
+          </p>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label htmlFor="home_title" className="block text-sm font-medium text-navy-900">
+              Homepage title <span className="font-normal text-ink-400">(optional)</span>
+            </label>
+            <TitleCounterHint length={watchedHomeTitle.length} />
+          </div>
+          <input
+            id="home_title"
+            type="text"
+            {...register("home_title")}
+            placeholder={`Blank: the homepage uses "${watchedTitle}"`}
+            className="w-full rounded-md border border-line bg-white px-4 py-3 text-sm text-ink focus:border-saffron focus:outline-none"
+          />
+          <p className="text-xs text-ink-400 mt-1.5">
+            The homepage&apos;s own title, shown in its browser tab and as its title in search results. Leave it blank
+            to keep using the search title above. It changes only the homepage; other pages keep their own titles.
+            Write it in the words you want people to see; it can mix English and Bengali.
+          </p>
+          {errors.home_title && <p className="text-xs text-rust mt-1.5">{errors.home_title.message}</p>}
         </div>
 
         <div>
@@ -239,7 +278,7 @@ export default function SeoSnippetForm({
 
         {/* Live Google Search Snippet preview */}
         <div>
-          <p className="text-xs font-semibold text-ink-400 uppercase tracking-wide mb-2">Live Preview</p>
+          <p className="text-xs font-semibold text-ink-400 uppercase tracking-wide mb-2">Live Preview: the homepage in search results</p>
           <div className="rounded-lg border border-line bg-white p-4 max-w-xl font-sans">
             <div className="flex items-center gap-2">
               <span className="flex items-center justify-center w-7 h-7 rounded-full bg-navy-900 text-white text-[10px] font-bold shrink-0">
@@ -250,7 +289,7 @@ export default function SeoSnippetForm({
                 <p className="text-xs text-[#5f6368] leading-tight truncate">{SITE_URL}</p>
               </div>
             </div>
-            <p className="mt-1 text-[#1a0dab] text-xl leading-snug truncate">{watchedTitle}</p>
+            <p className="mt-1 text-[#1a0dab] text-xl leading-snug truncate">{shownHomeTitle}</p>
             <p className="mt-0.5 text-sm text-[#4d5156] leading-snug line-clamp-2">
               {watchedDescription ||
                 "Add a search description above to see how it will look in Google search results."}

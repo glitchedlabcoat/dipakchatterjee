@@ -35,9 +35,17 @@ function PostCard({ post }: { post: PostCardData }) {
       <div className="p-5 flex-1 flex flex-col">
         <p className="text-xs text-[var(--theme-primary)] font-semibold">{post.dateLabel}</p>
 
-        {post.title && <h3 className="font-display text-xl text-navy-900 mt-2">{post.title}</h3>}
+        {post.title && (
+          <h3 lang={post.lang} className="font-display text-xl text-navy-900 mt-2">
+            {post.title}
+          </h3>
+        )}
 
-        {post.excerpt && <p className="mt-3 text-sm text-ink-600 leading-relaxed">{post.excerpt}</p>}
+        {post.excerpt && (
+          <p lang={post.lang} className="mt-3 text-sm text-ink-600 leading-relaxed">
+            {post.excerpt}
+          </p>
+        )}
 
         <Link
           href={`/posts/${post.id}`}

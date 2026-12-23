@@ -5,6 +5,37 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.29.0] - 2026-12-23
+
+R-06 and R-09 of the SEO roadmap, Bengali-first, plus dashboard controls for how emails look. Post pages use the full Bengali headline as their title; Bengali content is marked `lang="bn"` inside the English interface; posts get a language and an optional admin-written English headline; the homepage gets an optional title setting; and a new Emails > Appearance page sets the logo, colours and footer of every email. **Two additive migrations, applied to the live database on 2026-12-23** (all values at their defaults, so nothing changes until an administrator sets them). No new environment variable. Email provider, sender, delivery, webhooks and authentication are unchanged.
+
+### Changed
+
+- **Full post titles (R-06)** (`lib/social-metadata.ts`, `app/(site)/posts/[id]/page.tsx`): `postHeadline()` gives the whole headline on one line (`"Update"` when empty) for `<title>` (plus the layout's ` - {site title}`) and `og:title`. **Reverses** v1.27.0's shortened `<title>`; `lib/truncate-title.ts` is deleted (no other users). Live headlines run to 193 characters (median 109).
+- **Name spelling:** চট্টোপাধ্যায় in Bengali (the spelling 260 of 302 published posts already use) and "Chatterjee" in English. No post was rewritten, and nothing in this change introduces another Bengali spelling.
+
+### Added
+
+- **Bengali-first language markup (R-09)** (`lib/content-language.ts`, new): `<html lang="en">` stays (navigation, forms, dates and the admin are English). Post headlines, bodies and card excerpts carry `lang` from `posts.language` (`bn` unless exactly `en`); hero and About text get `lang="bn"` by script; `og:locale` is `bn_IN` or `en_IN` per post. No `hreflang` or `og:locale:alternate` (no translated pages exist).
+- **Post language and English headline** (`supabase/migrations/20261223000000_post_language_and_home_title.sql`; `PostForm.tsx`, `posts/actions.ts`): `posts.language text not null default 'bn'` (check `bn`/`en`) and `posts.title_en` (null or 1–200 characters). The English headline is typed by an administrator, used only on Bengali posts, shown under the headline with `lang="en"`, and never generated or shown blank. Before the migration, saves with the defaults still work (retried without the columns); a non-default value is refused with "needs a database update" (`lib/missing-column.ts`, PGRST204/42703 for the named columns).
+- **Homepage title (R-06)** (same migration; `SeoSnippetForm.tsx`, `settings/actions.ts`, `app/(site)/page.tsx`): optional `site_settings.home_title` (1–120 characters), used as the homepage's `title.absolute` and `og:title`. Blank keeps today's title. No wording invented; the hero headline field in Settings > Landing gets neutral help text. **Owner wording still needed** for both.
+- **Email appearance** (`supabase/migrations/20261223010000_email_appearance.sql`; `lib/email/appearance.ts`, `templates.ts`, `otp-template.ts`, `settings.ts`, `outbox.ts`, `lib/notify/email.ts`): `email_settings.appearance_*` columns for the logo (URL, key, width, height; all or none, key under `site-media/email-logo/`), logo size, show-name flag, header and accent colours (`#RRGGBB`), footer text (1–300) and website-link flag. Values are validated on save and re-checked on load. A shared header (logo with the sender name as alt text) and footer (escaped text, optional link) apply to receipts, notifications, reminders, compose, replies, test emails and the login code; text colours are chosen for contrast; plain-text bodies get the footer after `-- `. Required notices are fixed in the templates. With all defaults (NULL) the emails look exactly as before (same colours and layout; only the case of a colour code differs in the markup). The login code reads the appearance with a 3-second limit, falling back to the defaults.
+- **Emails > Appearance page** (`app/admin/(protected)/emails/appearance/`, `emails/actions.ts`, `emails/shared.tsx`): logo upload through the existing media upload (PNG/JPG/GIF, ≤1 MB, 16–4000 px), size, show-name, colour pickers with hex fields, footer text with a counter, website link, a sandboxed live preview of all six emails (HTML/plain text, phone width), Save / Discard changes / Restore defaults, and instructions. `saveEmailAppearance()` checks `requireAdmin()`, accepts a logo only at `r2PublicUrl(key)` under the email-logo folder, and deletes the replaced logo; the page deletes uploads that are never saved. Documented in `docs/email-system.md`.
+- **Tests:** `content-language.test.ts`, `email-appearance.test.ts` (new); additions to `email-boundaries`, `otp-brevo`, `post-cards` and `social-metadata` tests. The card test now expects R-05's excerpt limit (140 characters including the "…"). 291/291 pass; `tsc`, ESLint and `next build` clean.
+
+### Database
+
+- `20261223000000_post_language_and_home_title.sql` and `20261223010000_email_appearance.sql` were applied to the live project on 2026-12-23 (13:07 IST), in one transaction with a 5-second lock timeout, through the linked Supabase CLI (`db query --linked`), after checking that the linked project is the one the live site uses. Verified: 13 columns, 7 constraints validated, 302 posts `bn`, settings unchanged, public pages 200. Like earlier hand-applied migrations, they are not recorded in `supabase_migrations` (the history drift and its repair are still open).
+
+## [v1.28.0] - 2026-12-23
+
+Bengali-safe text snippets for search descriptions and post excerpts. Markdown is removed and text ends on Bengali word boundaries, with grapheme-safe fallback. One shared helper now powers post metadata, the About description, phase previews, archive cards and the homepage feed.
+
+### Changed
+
+- **R-05 Bengali-safe descriptions and excerpts** (`lib/page-descriptions.ts`): `plainTextSnippet()` strips common Markdown syntax, collapses whitespace and truncates using `Intl.Segmenter("bn", { granularity: "word" })`. If the first word exceeds the limit, it falls back to grapheme boundaries so Bengali vowel signs and conjuncts aren't split.
+- **Shared usage:** post meta and Open Graph descriptions, `/about`, phase Open Graph descriptions, archive card excerpts and `PostsFeed` all use the helper. Removed the duplicate excerpt implementation from `PostsFeed`.
+
 ## [v1.27.0] - 2026-12-23
 
 The four P1 items of the 18 Dec 2026 SEO audit (R-01 to R-04). Each post shares on Facebook, WhatsApp and X as itself instead of as the homepage; the sitemap lists every published post with its real date; each archive page has its own canonical URL, and junk or past-the-end `?page=` values no longer answer 200; images below the fold load lazily and only the homepage hero is preloaded. No migration, no new environment variable.

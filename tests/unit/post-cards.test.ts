@@ -31,19 +31,21 @@ function post(id: string, overrides: Partial<PostWithMedia> = {}): PostWithMedia
     created_by: null,
     is_pinned: false,
     is_published: true,
+    language: "bn",
     links: [{ url: "https://www.facebook.com/x", type: "embed" }],
     published_at: "2021-06-10T03:51:00Z",
     show_published_time: true,
     slideshow_interval: 3,
     thumbnail_path: null,
     thumbnail_url: null,
+    title_en: null,
     updated_at: "2021-06-10T03:51:00Z",
     post_media: [],
     ...overrides,
   } as PostWithMedia;
 }
 
-const card = (id: string) => ({ id, title: id, excerpt: null, dateLabel: "June 10, 2021", image: null });
+const card = (id: string) => ({ id, title: id, excerpt: null, dateLabel: "June 10, 2021", image: null, lang: "bn" as const });
 
 test("the API's page parser is bounded: it never goes past ARCHIVE_MAX_PAGE, and rejects junk", () => {
   assert.equal(parseStrictArchivePage(null), 1);
@@ -115,9 +117,11 @@ test("a card carries only what the card shows: Bengali text intact, no media lis
       ] as PostWithMedia["post_media"],
     })
   );
-  assert.deepEqual(Object.keys(c).sort(), ["dateLabel", "excerpt", "id", "image", "title"]);
+  assert.deepEqual(Object.keys(c).sort(), ["dateLabel", "excerpt", "id", "image", "lang", "title"]);
   assert.equal(c.title, "শিরোনাম p1");
-  assert.equal(c.excerpt, `${"অ".repeat(140)}…`);
+  assert.equal(c.lang, "bn", "posts are Bengali unless marked English");
+  // At most 140 characters, the "…" included (lib/page-descriptions.ts plainTextSnippet).
+  assert.equal(c.excerpt, `${"অ".repeat(139)}…`);
   assert.deepEqual(c.image, { kind: "video", src: "https://media.example/v.mp4" });
   assert.match(c.dateLabel, /2021/);
 
@@ -125,6 +129,8 @@ test("a card carries only what the card shows: Bengali text intact, no media lis
   assert.deepEqual(withThumb.image, { kind: "image", src: "https://media.example/t.jpg" }, "the thumbnail wins");
   assert.equal(toPostCardData(post("p3", { body: null })).excerpt, null);
   assert.equal(toPostCardData(post("p4")).image, null);
+  assert.equal(toPostCardData(post("p5", { language: "en" })).lang, "en");
+  assert.equal(toPostCardData(post("p6", { language: undefined } as Partial<PostWithMedia>)).lang, "bn", "before the migration: Bengali");
 });
 
 test("a batch knows whether more posts exist", () => {

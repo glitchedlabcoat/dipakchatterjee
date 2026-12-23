@@ -113,6 +113,8 @@ async function renderSystemMessage(
   const brandName = brandNameOf(settings);
   const timeZone = settings.schedule.timezone;
   const siteUrl = deps.siteUrl ?? SITE_URL;
+  // Admin > Emails > Appearance, as it is when the email is sent.
+  const appearance = settings.appearance;
 
   if (row.kind === "complaint_receipt" || row.kind === "office_notification") {
     const complaint = row.complaint_id ? await deps.store.getComplaint(row.complaint_id) : null;
@@ -122,7 +124,7 @@ async function renderSystemMessage(
 
     if (row.kind === "complaint_receipt") {
       const office = await deps.store.getOfficeContact();
-      const r = renderComplaintReceipt({ brandName, reference, submittedAt, timeZone, office, siteUrl });
+      const r = renderComplaintReceipt({ brandName, reference, submittedAt, timeZone, office, siteUrl, appearance });
       return { ok: true, content: { from, replyTo: settings.replyTo, headers: null, ...r } };
     }
 
@@ -135,6 +137,8 @@ async function renderSystemMessage(
       attachmentCount: complaint.attachmentCount,
       phoneProvided: complaint.phoneProvided,
       emailProvided: Boolean(complaint.contactEmail),
+      appearance,
+      siteUrl,
     });
     return { ok: true, content: { from, replyTo: null, headers: null, ...r } };
   }
@@ -153,6 +157,8 @@ async function renderSystemMessage(
         submittedAt: new Date(c.createdAt),
         adminUrl: complaintAdminUrl(siteUrl, c.id),
       })),
+      appearance,
+      siteUrl,
     });
     return { ok: true, content: { from, replyTo: null, headers: null, ...r } };
   }

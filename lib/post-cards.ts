@@ -8,9 +8,12 @@
 // appended batch render identically (formatPostDate uses the server's
 // timezone; formatting in the browser would differ and break hydration),
 // and a batch never carries a post's full media list or links, only what
-// a card shows.
+// a card shows. `lang` is the post's language (lib/content-language.ts),
+// for the card's headline and excerpt.
 
 import { formatPostDate } from "@/lib/post-date";
+import { plainTextSnippet } from "@/lib/page-descriptions";
+import { postLanguage, type ContentLanguage } from "@/lib/content-language";
 import type { PostMedia, PostWithMedia } from "@/types/domain";
 
 export const ARCHIVE_PAGE_SIZE = 12;
@@ -26,6 +29,7 @@ export type PostCardData = {
   id: string;
   title: string | null;
   excerpt: string | null;
+  lang: ContentLanguage;
   dateLabel: string;
   image: { kind: PostMedia["kind"]; src: string } | null;
 };
@@ -39,8 +43,7 @@ export type PostsPage = {
 };
 
 export function excerpt(body: string) {
-  if (body.length <= EXCERPT_LENGTH) return body;
-  return `${body.slice(0, EXCERPT_LENGTH).trimEnd()}…`;
+  return plainTextSnippet(body, EXCERPT_LENGTH);
 }
 
 // --- /notable-works?page= ---------------------------------------------------
@@ -104,6 +107,7 @@ export function toPostCardData(post: PostWithMedia): PostCardData {
     id: post.id,
     title: post.title,
     excerpt: post.body ? excerpt(post.body) : null,
+    lang: postLanguage(post),
     dateLabel: formatPostDate(post.published_at, post.show_published_time),
     image: src ? { kind: post.thumbnail_url ? "image" : media!.kind, src } : null,
   };

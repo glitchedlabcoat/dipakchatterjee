@@ -15,9 +15,16 @@
 // Relative `url` paths resolve against metadataBase (app/layout.tsx), the
 // same way each page's `alternates.canonical` does, so og:url always
 // equals the canonical. Pure (no server-only imports).
+//
+// Titles: a post's <title> and og:title are its whole headline (R-06; the
+// 50-unit cut of lib/truncate-title.ts, which left about 31 Bengali
+// characters, is gone). The " - {site title}" suffix still follows it on
+// <title>, from the layout's template. The homepage can have a title of
+// its own (site_settings.home_title); without one it keeps the site title.
 
 import type { Metadata } from "next";
-import { textSnippet } from "@/lib/page-descriptions";
+import { plainTextSnippet } from "@/lib/page-descriptions";
+import { ogLocale, oneLine, postLanguage } from "@/lib/content-language";
 
 type OpenGraph = NonNullable<Metadata["openGraph"]>;
 
@@ -25,8 +32,8 @@ export const DEFAULT_SITE_TITLE = "Janatar Dipak";
 export const DEFAULT_META_DESCRIPTION =
   "Official portfolio of Dipak Chatterjee — social worker, educationist, and community leader in Chanchal, North Malda.";
 
-/** Posts are written in Bengali; the rest of the site has no declared language yet (audit R-09). */
-const POST_LOCALE = "bn_IN";
+/** What a post without a headline is called, in its title and share card. */
+export const UNTITLED_POST = "Update";
 
 /** Site-wide values every Open Graph object carries. */
 export type SiteSocial = { siteName: string; description: string; image: string | null };
@@ -39,6 +46,16 @@ export function siteSocial(
     description: settings?.meta_description?.trim() || DEFAULT_META_DESCRIPTION,
     image: settings?.hero_image_url || null,
   };
+}
+
+/** A post's full headline on one line, for <title> and og:title; never shortened. */
+export function postHeadline(title: string | null | undefined): string {
+  return oneLine(title) || UNTITLED_POST;
+}
+
+/** The homepage's own title (Settings -> Search snippet), or null to keep the site title. */
+export function homeTitle(settings: { home_title?: string | null } | null | undefined): string | null {
+  return oneLine(settings?.home_title) || null;
 }
 
 function images(url: string | null) {
@@ -74,6 +91,8 @@ export function pageOpenGraph(
 type SharedPost = {
   id: string;
   title: string | null;
+  /** posts.language: absent (before its migration) or anything but "en" means Bengali. */
+  language?: string | null;
   body: string | null;
   thumbnail_url: string | null;
   published_at: string | null;
@@ -86,17 +105,17 @@ export function postShareImage(post: Pick<SharedPost, "thumbnail_url" | "post_me
   return post.thumbnail_url || post.post_media?.find((m) => m.kind === "image")?.public_url || fallback;
 }
 
-/** A post's Open Graph: an article at /posts/{id}, with the full title (only the <title> tag is shortened). */
+/** A post's Open Graph: an article at /posts/{id}, with its full headline and its language's locale. */
 export function postOpenGraph(site: SiteSocial, post: SharedPost): OpenGraph {
   return {
     type: "article",
     siteName: site.siteName,
     url: `/posts/${post.id}`,
-    title: post.title || "Update",
-    description: textSnippet(post.body) || site.description,
+    title: postHeadline(post.title),
+    description: plainTextSnippet(post.body) || site.description,
     ...images(postShareImage(post, site.image)),
     ...(post.published_at ? { publishedTime: post.published_at } : {}),
     ...(post.updated_at ? { modifiedTime: post.updated_at } : {}),
-    locale: POST_LOCALE,
+    locale: ogLocale(postLanguage(post)),
   };
 }

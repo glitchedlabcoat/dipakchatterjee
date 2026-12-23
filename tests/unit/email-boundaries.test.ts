@@ -46,6 +46,8 @@ const guard = (ownerOnly: boolean) => async () => {
 };
 let ownerGuardCalls = 0;
 const upserts: unknown[] = [];
+const deletedMedia: { bucket: string; path: string }[] = [];
+const MEDIA_HOST = "https://media.example.org";
 
 mockModule("next/server", {
   NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) },
@@ -55,6 +57,11 @@ mockModule("next/cache", { revalidatePath: () => undefined });
 mockModule("@/lib/email/runtime", { createEmailRuntime: () => runtime });
 mockModule("@/lib/admin-guard", { requireAdmin: guard(false), requireOwner: guard(true), requireProfile: guard(false) });
 mockModule("@/lib/activity-log", { logDashboardActivity: async () => undefined });
+// The email logo lives in the public media bucket (Admin > Emails > Appearance).
+mockModule("@/lib/r2", { r2PublicUrl: (key: string) => `${MEDIA_HOST}/${key}` });
+mockModule("@/lib/storage-delete", {
+  deleteStoredMedia: async (_client: unknown, bucket: string, path: string) => void deletedMedia.push({ bucket, path }),
+});
 mockModule("@/utils/supabase/admin", {
   createServiceClient: () => ({
     from: (table: string) => ({
@@ -113,6 +120,16 @@ const settingsInput = {
   schedule: { frequency: "weekly" as const, time: "09:00", timezone: "Asia/Kolkata", weekday: 1, monthDay: 1, interval: 7, startDate: "2026-10-17" },
 };
 
+const appearanceInput = {
+  logo: null,
+  logoSize: "medium" as const,
+  showBrandName: true,
+  headerColor: "#151F33",
+  accentColor: "#C1832B",
+  footerText: "",
+  showWebsiteLink: false,
+};
+
 /** One call of every exported Emails action, against fresh fixtures. */
 async function callEveryAction(store: InstanceType<typeof MemoryStore>) {
   const { id: inboundId } = await store.insertInbound({ provider_email_id: `p-${randomUUID()}`, from_address: "ram@example.com", received_at: new Date().toISOString() });
@@ -131,6 +148,7 @@ async function callEveryAction(store: InstanceType<typeof MemoryStore>) {
   await store.updateMessage(sentId, { status: "sent", sent_at: new Date().toISOString() });
   return {
     saveEmailSettings: await actions.saveEmailSettings(settingsInput),
+    saveEmailAppearance: await actions.saveEmailAppearance(appearanceInput),
     sendTestEmail: await actions.sendTestEmail(),
     saveDraft: await actions.saveDraft({ requestId: randomUUID(), to: "b@example.com", subject: "New draft", body: "Text" }),
     sendComposedEmail: await actions.sendComposedEmail({ requestId: randomUUID(), to: "a@example.com", subject: "Hi", body: "Hello" }),
@@ -145,7 +163,7 @@ async function callEveryAction(store: InstanceType<typeof MemoryStore>) {
 }
 
 test("every Emails action is covered here (no unlisted action can skip the access checks)", async () => {
-  const listed = ["saveEmailSettings", "sendTestEmail", "saveDraft", "sendComposedEmail", "sendReply", "setInboundRead", "retryEmailMessage", "moveToTrash", "restoreFromTrash"];
+  const listed = ["saveEmailSettings", "saveEmailAppearance", "sendTestEmail", "saveDraft", "sendComposedEmail", "sendReply", "setInboundRead", "retryEmailMessage", "moveToTrash", "restoreFromTrash"];
   const exported = Object.entries(actions).filter(([, v]) => typeof v === "function").map(([k]) => k).sort();
   assert.deepEqual(exported, [...listed].sort());
 });
@@ -188,7 +206,7 @@ test("every dashboard administrator (not just the ADMIN owner) has full access t
   }
   for (const [name, r] of Object.entries(results)) assert.equal(r.ok, true, `${name}: ${r.error ?? ""}`);
   assert.equal(ownerGuardCalls, 0, "no Emails action uses the owner-only guard");
-  assert.equal(upserts.length, 1, "settings saved");
+  assert.equal(upserts.length, 2, "settings and appearance saved");
   // Test email goes to the signed-in administrator's own address.
   assert.ok(sender.calls.some((c) => c.email.to.length === 1 && c.email.to[0] === "colleague@example.org"));
 });
@@ -265,6 +283,58 @@ test("settings save validates, records the schedule change time, and returns no 
   assert.equal(row.office_notification_email, "dipak@example.org");
   assert.ok(Date.now() - Date.parse(String(row.reminder_schedule_updated_at)) < 5000);
   assert.equal(secretsIn([ok, row]), false);
+});
+
+test("appearance save: structured values only, the logo must come from the media bucket, and a replaced logo is deleted", async () => {
+  fresh();
+  upserts.length = 0;
+  deletedMedia.length = 0;
+  const logo = (name: string) => ({
+    url: `${MEDIA_HOST}/site-media/email-logo/${name}`,
+    path: `site-media/email-logo/${name}`,
+    width: 300,
+    height: 100,
+  });
+  const refused = [
+    { ...appearanceInput, headerColor: "navy" },
+    { ...appearanceInput, accentColor: "#12345" },
+    { ...appearanceInput, headerColor: "#151F33;background:url(x)" },
+    { ...appearanceInput, footerText: "x".repeat(301) },
+    { ...appearanceInput, logoSize: "huge" },
+    { ...appearanceInput, logo: { ...logo("a.png"), url: "http://media.example.org/site-media/email-logo/a.png" } },
+    { ...appearanceInput, logo: { ...logo("a.png"), path: "site-media/other/a.png", url: `${MEDIA_HOST}/site-media/other/a.png` } },
+    { ...appearanceInput, logo: { ...logo("a.svg") } },
+    { ...appearanceInput, logo: { ...logo("a.png"), url: "https://evil.example.com/site-media/email-logo/a.png" } },
+  ];
+  for (const input of refused) {
+    const r = await actions.saveEmailAppearance(input as Parameters<typeof actions.saveEmailAppearance>[0]);
+    assert.equal(r.ok, false, JSON.stringify(input));
+  }
+  assert.equal(upserts.length, 0, "nothing written for a refused value");
+
+  const first = await actions.saveEmailAppearance({
+    ...appearanceInput,
+    logo: logo("first.png"),
+    headerColor: "#0b3d2e",
+    footerText: "  Office of\r\nDipak Chatterjee  ",
+    showWebsiteLink: true,
+  });
+  assert.equal(first.ok, true);
+  const row = (upserts[0] as { table: string; row: Record<string, unknown> }).row;
+  assert.equal((upserts[0] as { table: string }).table, "email_settings");
+  assert.equal(row.id, "default");
+  assert.equal(row.appearance_logo_path, "site-media/email-logo/first.png");
+  assert.equal(row.appearance_header_color, "#0B3D2E");
+  assert.equal(row.appearance_accent_color, null, "a default colour is stored as null");
+  assert.equal(row.appearance_footer_text, "Office of\nDipak Chatterjee");
+  assert.equal(row.appearance_show_website_link, true);
+  assert.deepEqual(deletedMedia, [], "no previous logo to delete");
+
+  // Replacing the saved logo deletes the old file from the bucket.
+  fresh({ appearance: { ...(first.ok ? first.appearance : appearanceInput), logo: logo("first.png") } });
+  const second = await actions.saveEmailAppearance({ ...appearanceInput, logo: logo("second.png") });
+  assert.equal(second.ok, true);
+  assert.deepEqual(deletedMedia, [{ bucket: "site-media", path: "site-media/email-logo/first.png" }]);
 });
 
 test("test email goes only to the signed-in administrator's own address", async () => {

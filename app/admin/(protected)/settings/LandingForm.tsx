@@ -80,6 +80,11 @@ export default function LandingForm({ settings }: { settings: SiteSettings | nul
             placeholder="Add title..."
             className="w-full rounded-md border border-line bg-white px-4 py-3 text-sm text-ink focus:border-saffron focus:outline-none resize-y"
           />
+          <p className="text-xs text-ink-400 mt-1.5">
+            The homepage&apos;s main heading, also the heading and title of the About page. Search engines read it as
+            the page&apos;s main topic, so it is a good place for the words people search for. Write it in English,
+            Bengali or both: Bengali text is marked as Bengali automatically.
+          </p>
           {errors.hero_headline && (
             <p className="text-xs text-rust mt-1.5">{errors.hero_headline.message}</p>
           )}

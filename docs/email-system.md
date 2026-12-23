@@ -116,7 +116,7 @@ The code reads none of the previous email provider's settings. After the Brevo-o
 | **B. Office notification.** Every new complaint emails the notification recipient its reference, time, attachment count, and a button to `/admin/complaints?complaint=<id>`. That page still requires a dashboard login; the link is not public. | same | same, plus a recipient set in Settings |
 | **C. Reminders.** A summary of unresolved complaints, sent daily, weekly, monthly, every N days or every N months at a set time and timezone (default Asia/Kolkata). At most one email per scheduled occurrence. | `lib/email/schedule.ts`, `reminders.ts`, `/api/cron/email` | same, plus `CRON_SECRET` and a scheduler |
 | **D. Inbound mail.** Mail sent to the receiving address appears in the dashboard inbox and can be answered. **Turned off for now** (2026-10-18: the office doesn't receive mail at the domain); the webhook acknowledges and drops received mail and the Inbox says receiving is off. | `/api/webhooks/brevo/inbound`, `lib/email/brevo-inbound.ts`, stored through `lib/email/inbound.ts` | `BREVO_INBOUND_ENABLED=true`, a receiving subdomain with Brevo's MX records, the inbound webhook, `BREVO_WEBHOOK_TOKEN` |
-| **E. Dashboard.** `/admin/emails` has six sections: **Inbox**, **Drafts**, **Outbox**, **Sent**, **Trashed** and **New Message**, plus a Settings link (sender, recipient, toggles, schedule, a test email and the history of system emails). | `app/admin/(protected)/emails/`, rules in `lib/email/mailbox.ts` | Migration |
+| **E. Dashboard.** `/admin/emails` has six sections: **Inbox**, **Drafts**, **Outbox**, **Sent**, **Trashed** and **New Message**, plus a Settings link (sender, recipient, toggles, schedule, a test email and the history of system emails) and an Appearance link (logo, colours and footer of every email; see Email appearance below). | `app/admin/(protected)/emails/`, rules in `lib/email/mailbox.ts` | Migration |
 
 ### The six sections
 
@@ -249,6 +249,28 @@ In `/admin/emails/settings` (any dashboard administrator):
 - **Notification recipient.** Mr. Dipak's address, for new-complaint notifications and reminders. Required while either of those is on.
 - **Toggles:** "Notify the office about every new complaint", "Email citizens a receipt", and "Send reminders" (off by default).
 - **Reminder schedule.** Frequency, time, timezone, and weekday, day of month (29–31 fall back to a shorter month's last day), or interval and start date. The form previews the next send time.
+
+## Email appearance (logo, colours, footer)
+
+`/admin/emails/appearance` (any dashboard administrator) sets how **every** email the site sends looks: citizen receipts, office notifications, reminders, New Message and replies, test emails, and the admin login code. Only the look changes; the content, recipients, sender, Brevo delivery, webhooks and sign-in rules don't.
+
+| Setting | What it does | Stored in `email_settings` |
+|---|---|---|
+| Logo | PNG, JPG or GIF, up to 1 MB and 16–4000 px each way (SVG and WebP don't show in every email app). Uploaded to the public media bucket under `site-media/email-logo/`, shown at the top left of the header. Its alt text is the header name, so an email app that blocks images still shows who it's from. | `appearance_logo_url`, `_path`, `_width`, `_height` |
+| Logo size | Small, medium or large (32, 48 or 64 px tall); a very wide logo is narrowed to 240 px, keeping its shape. | `appearance_logo_size` |
+| Show the name next to the logo | Off if the logo already contains the name. Without a logo the name always shows. | `appearance_show_brand_name` |
+| Header colour | The header band and buttons. Text on it switches between white and dark automatically; links and reference numbers on the white body use it only when it's dark enough. | `appearance_header_color` |
+| Accent colour | The label in the header ("\| Complaint received"); falls back to the header text colour if it's too faint on the header. | `appearance_accent_color` |
+| Footer text | Up to 300 characters of plain text under each email's own footer, in the HTML and plain-text versions (after a `-- ` line). Escaped; no HTML or links. Citizens receive it too: nothing private. | `appearance_footer_text` |
+| Website link | Adds the site's address at the very bottom. | `appearance_show_website_link` |
+
+- **Defaults** (every column NULL, or the migration not applied yet) reproduce the original look exactly: navy header, saffron label, no logo, no footer text, no link.
+- **Save** applies to emails rendered afterwards. Receipts, notifications and reminders are rendered when they're sent, so they pick it up at once; New Message, replies and test emails are rendered when queued, so a message already in the Outbox keeps the look it was written with. The login code reads the appearance when it's sent (giving up after 3 seconds and using the defaults, so a slow database never delays sign-in).
+- **Discard changes** returns the form to the saved look; **Restore defaults** fills in the original look and needs Save to apply. An uploaded logo that is never saved is deleted again; the previous logo is deleted from the bucket when a save replaces or removes it.
+- The page has a live preview of all six emails (HTML and plain text, wide and phone width) using sample content, in a sandboxed frame.
+- Required content is fixed in the templates and can't be edited here: why the citizen received a receipt, the no-outcome disclaimer, the login code's never-share warning.
+- **Migration:** `supabase/migrations/20261223010000_email_appearance.sql` (additive, re-runnable). Until it's applied, the page shows "Database update needed", Save is disabled, and every email keeps the default look.
+- **Logo host:** the logo is loaded by the recipient's email app from the public media domain (`R2_PUBLIC_DOMAIN`). If that's still an `r2.dev` address, some email apps may block or flag the image; a custom media domain is more reliable.
 
 ## Testing safely
 

@@ -47,7 +47,17 @@ import {
   inboundTrashBlockedReason,
   messageTrashBlockedReason,
 } from "@/lib/email/mailbox";
-import type { EmailMessageRow } from "@/types/domain";
+import {
+  APPEARANCE_COLUMNS,
+  appearanceToRow,
+  isEmailLogoKey,
+  validateAppearanceInput,
+  type EmailAppearance,
+  type EmailAppearanceInput,
+} from "@/lib/email/appearance";
+import { isMissingColumnError } from "@/lib/missing-column";
+import { SITE_URL } from "@/lib/site-url";
+import { SITE_BUCKET, type EmailMessageRow } from "@/types/domain";
 
 export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -202,6 +212,77 @@ export async function saveEmailSettings(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Appearance (Admin > Emails > Appearance)
+
+const APPEARANCE_MIGRATION_HINT =
+  "Email appearance needs a database update that hasn't been applied yet: supabase/migrations/20261223010000_email_appearance.sql. Until then emails keep their original look.";
+
+/**
+ * Saves how every email looks (lib/email/appearance.ts). Structured values
+ * only: colours must be #RRGGBB, the footer is plain text, and the logo
+ * must be a file this page uploaded to the public media bucket
+ * (site-media/email-logo/...), so no other address can be put into an
+ * email. "Restore defaults" in the page saves the default values through
+ * this same action. A replaced or removed logo's file is deleted after
+ * the save (best effort). Applies to emails rendered from now on: system
+ * emails when they're sent, messages and test emails when they're queued.
+ */
+export async function saveEmailAppearance(
+  input: EmailAppearanceInput
+): Promise<ActionResult<{ appearance: EmailAppearance }>> {
+  let ctx;
+  try {
+    ctx = await requireAdmin();
+  } catch (err) {
+    return authError(err);
+  }
+
+  const parsed = validateAppearanceInput(input);
+  if (!parsed.ok) return parsed;
+  const value = parsed.value;
+
+  try {
+    if (value.logo) {
+      // lib/r2 (and lib/storage-delete below) are imported only when a
+      // logo is involved: nothing else here needs the R2 client.
+      const { r2PublicUrl } = await import("@/lib/r2");
+      if (value.logo.url !== r2PublicUrl(value.logo.path)) {
+        return { ok: false, error: "The logo wasn't uploaded from this page. Upload it again." };
+      }
+    }
+
+    const { store } = createEmailRuntime();
+    const current = await store.loadSettings();
+    const service = createServiceClient();
+    const { error } = await service.from("email_settings").upsert(
+      { id: "default", ...appearanceToRow(value), updated_at: new Date().toISOString(), updated_by: ctx.user.id },
+      { onConflict: "id" }
+    );
+    if (error) {
+      if (isMissingColumnError(error, APPEARANCE_COLUMNS)) return { ok: false, error: APPEARANCE_MIGRATION_HINT };
+      throw new Error(`${error.code ?? ""} ${error.message}`);
+    }
+
+    const oldPath = current.appearance.logo?.path;
+    if (oldPath && oldPath !== value.logo?.path && isEmailLogoKey(oldPath)) {
+      const { deleteStoredMedia } = await import("@/lib/storage-delete");
+      await deleteStoredMedia(service, SITE_BUCKET, oldPath);
+    }
+
+    await logDashboardActivity(ctx.supabase, ctx.user, {
+      action: "UPDATE_EMAIL_SETTINGS",
+      entityType: "email",
+      details: "Updated email appearance",
+    });
+
+    refreshEmails();
+    return { ok: true, appearance: value };
+  } catch (err) {
+    return storeError(err);
+  }
+}
+
 export async function sendTestEmail(): Promise<ActionResult<{ to: string; provider: string }>> {
   let ctx;
   try {
@@ -228,6 +309,8 @@ export async function sendTestEmail(): Promise<ActionResult<{ to: string; provid
       sentAt: now,
       timeZone: settings.schedule.timezone,
       providerName: PROVIDER_NAME,
+      appearance: settings.appearance,
+      siteUrl: SITE_URL,
     });
     const { id } = await runtime.store.insertMessage({
       kind: "test",
@@ -382,7 +465,13 @@ export async function sendComposedEmail(
     const cap = await enforceSendCaps(["compose", "reply"], SENDS_PER_HOUR, SENDS_PER_DAY);
     if (cap) return { ok: false, error: cap };
 
-    const rendered = renderPlainMessage({ brandName: brandNameOf(settings), subject: parsed.data.subject, body: parsed.data.body });
+    const rendered = renderPlainMessage({
+      brandName: brandNameOf(settings),
+      subject: parsed.data.subject,
+      body: parsed.data.body,
+      appearance: settings.appearance,
+      siteUrl: SITE_URL,
+    });
     const nowIso = new Date().toISOString();
     const content = {
       to_addresses: recipients.addresses,
@@ -490,7 +579,13 @@ export async function sendReply(input: {
     const original = inbound.subject?.trim() || "(no subject)";
     const subject = /^re:/i.test(original) ? original : `Re: ${original}`;
     const messageId = cleanMessageId(inbound.message_id);
-    const rendered = renderPlainMessage({ brandName: brandNameOf(settings), subject, body: parsed.data.body });
+    const rendered = renderPlainMessage({
+      brandName: brandNameOf(settings),
+      subject,
+      body: parsed.data.body,
+      appearance: settings.appearance,
+      siteUrl: SITE_URL,
+    });
 
     const { id, inserted } = await runtime.store.insertMessage({
       kind: "reply",
