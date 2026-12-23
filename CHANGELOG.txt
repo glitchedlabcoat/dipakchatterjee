@@ -12,8 +12,8 @@ rewritten.
 
 The site's DC icon (the browser-tab icon) is the default logo in every
 email, with dashboard controls to turn it off, centre it or replace it.
-One additive migration, NOT applied yet (the logo is on at the left
-until it is). No new environment variable. Email provider, sender,
+One additive migration, applied to the live database on 2026-12-23
+(defaults: logo on, at the left). No new environment variable. Email provider, sender,
 delivery, webhooks and authentication unchanged; no DNS or DMARC change.
 
 * Changed: lib/brand-mark.tsx (new) holds the tab icon's DC drawing,
@@ -43,7 +43,9 @@ delivery, webhooks and authentication unchanged; no DNS or DMARC change.
   steps in docs/email-system.md.
 * Added: tests (email-appearance, email-boundaries, otp-brevo). 297/297
   pass; tsc, eslint and next build clean.
-* Database: 20261223020000_email_logo_controls.sql not applied.
+* Database: 20261223020000_email_logo_controls.sql applied to the live
+  project 2026-12-23 14:33 IST (one transaction, linked CLI); verified.
+  Not recorded in supabase_migrations (existing history drift).
 
 --------------------
 

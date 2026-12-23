@@ -239,8 +239,8 @@ export type Database = {
       // posts.language/title_en and site_settings.home_title from
       // 20261223000000_post_language_and_home_title.sql (both applied live
       // 2026-12-23). email_settings.appearance_logo_enabled/_align from
-      // 20261223020000_email_logo_controls.sql (not applied yet; the code
-      // treats them as optional until it is).
+      // 20261223020000_email_logo_controls.sql (applied live 2026-12-23; the
+      // code still treats them as optional for older databases).
       email_inbound: {
         Row: {
           attachments: Json

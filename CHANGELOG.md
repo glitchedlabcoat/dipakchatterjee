@@ -7,7 +7,7 @@ retroactively rewritten.
 
 ## [v1.30.0] - 2026-12-23
 
-The site's DC icon (the browser-tab icon) is now the default logo in every email, with dashboard controls to turn it off, centre it or replace it. **One additive migration, not applied yet** (the logo is on at the left until it is). No new environment variable. Email provider, sender, delivery, webhooks and authentication are unchanged; no DNS or DMARC record was touched.
+The site's DC icon (the browser-tab icon) is now the default logo in every email, with dashboard controls to turn it off, centre it or replace it. **One additive migration, applied to the live database on 2026-12-23** (defaults: logo on, at the left). No new environment variable. Email provider, sender, delivery, webhooks and authentication are unchanged; no DNS or DMARC record was touched.
 
 ### Changed
 
@@ -24,7 +24,7 @@ The site's DC icon (the browser-tab icon) is now the default logo in every email
 
 ### Database
 
-- `20261223020000_email_logo_controls.sql` is **not applied**. Apply it before turning the logo off or centring it.
+- `20261223020000_email_logo_controls.sql` was applied to the live project on 2026-12-23 (14:33 IST), in one transaction with a 5-second lock timeout, through the linked Supabase CLI, after checking that the linked project is the live one. Verified: both columns present, the check constraint validated, the settings row at the defaults (on, left), RLS still on, public pages 200. Not recorded in `supabase_migrations` (the history drift is still open).
 
 ## [v1.29.0] - 2026-12-23
 

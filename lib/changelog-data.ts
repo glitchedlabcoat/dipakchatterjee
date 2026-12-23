@@ -60,7 +60,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       ],
       tutorial: [
         "The DC icon appears in every email from this update on, with nothing to do.",
-        "Turning the logo off or centring it needs one more database update (20261223020000_email_logo_controls.sql). Until it's applied, those two controls on Emails > Appearance are greyed out with a note; everything else saves as usual.",
+        "The database update behind the on/off switch and the position (20261223020000_email_logo_controls.sql) was applied to the live database on 23 Dec 2026, so every logo control on Emails > Appearance works. The saved look didn't change: the logo stays on, at the left.",
         "Emails > Appearance > Logo: tick or untick \"Show a logo in emails\", pick a size and a position, check the preview, then press Save.",
       ],
     },
@@ -85,7 +85,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "added",
-          text: "email_settings.appearance_logo_enabled (boolean, default true) and appearance_logo_align (NULL = left, or 'center'), in migration 20261223020000_email_logo_controls.sql (additive, re-runnable; not applied yet). Validated with the rest of the appearance on save and re-checked on load. Before the migration, the page shows a notice and disables the two controls; saveEmailAppearance() retries without the two columns when they hold their defaults, and refuses off or centred with a message naming the migration.",
+          text: "email_settings.appearance_logo_enabled (boolean, default true) and appearance_logo_align (NULL = left, or 'center'), in migration 20261223020000_email_logo_controls.sql (additive, re-runnable; applied to the live database on 2026-12-23 at 14:33 IST, with the defaults: on, left). Validated with the rest of the appearance on save and re-checked on load. Before the migration, the page shows a notice and disables the two controls; saveEmailAppearance() retries without the two columns when they hold their defaults, and refuses off or centred with a message naming the migration.",
           files: [
             "supabase/migrations/20261223020000_email_logo_controls.sql",
             "app/admin/(protected)/emails/actions.ts",
