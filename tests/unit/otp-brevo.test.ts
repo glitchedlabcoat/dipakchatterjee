@@ -244,12 +244,13 @@ test("in production with a Brevo key but no BREVO_FROM_EMAIL, login also fails c
   assert.ok(!/login code is: \d/.test(lines.join("\n")));
 });
 
-test("the login code email uses the saved email appearance, and the original look without one", async () => {
+test("the login code email uses the saved email appearance, and the default look (DC icon) without one", async () => {
   reset("u13");
   await requestLoginOtp("u13");
   const plain = sent[0].body;
   assert.ok(plain.htmlContent.includes("#151F33"), "original navy header");
-  assert.ok(!plain.htmlContent.includes("<img"), "no logo");
+  assert.ok(plain.htmlContent.includes('<img src="https://janatardipak.com/email-logo.png" width="48" height="48" alt="DC"'), "the site's DC icon");
+  assert.ok(plain.htmlContent.includes("Dipak Chatterjee <span"), "with the name beside it");
 
   reset("u14");
   tables.email_settings = [

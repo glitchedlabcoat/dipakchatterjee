@@ -8,6 +8,45 @@ rewritten.
 
 --------------------
 
+[v1.30.0] - 2026-12-23
+
+The site's DC icon (the browser-tab icon) is the default logo in every
+email, with dashboard controls to turn it off, centre it or replace it.
+One additive migration, NOT applied yet (the logo is on at the left
+until it is). No new environment variable. Email provider, sender,
+delivery, webhooks and authentication unchanged; no DNS or DMARC change.
+
+* Changed: lib/brand-mark.tsx (new) holds the tab icon's DC drawing,
+  moved unchanged from app/icon.tsx. Built /icon/32 and /icon/48 are
+  byte-identical to before.
+* Added: app/email-logo.png/route.tsx - the same drawing as a 192 px
+  PNG (ImageResponse, force-static), shown at 32-64 px in emails.
+* Changed: email header (lib/email/appearance.ts, templates.ts). With no
+  upload, headerLogo() gives the DC icon at the site's https address.
+  Alt "DC" for the icon, the name for an upload; fixed width/height so
+  blocked images leave a readable header; the DC icon keeps the name as
+  text. Centred = logo above the name. Plain text has no logo. Applies
+  to every email, including the login code.
+* Added: email_settings.appearance_logo_enabled (default true) and
+  appearance_logo_align (NULL = left, or center), migration
+  20261223020000_email_logo_controls.sql. Before it is applied, the two
+  controls are disabled with a notice, saves with the defaults are
+  retried without the columns, and off/centred is refused with a
+  message naming the file.
+* Added: Emails > Appearance - "Show a logo in emails", the logo in use
+  and its source, optional upload, "Remove uploaded logo (use the DC
+  icon again)", size and position, Restore defaults = DC icon, left,
+  medium. docs/email-system.md updated.
+* Added: BIMI checked, not eligible, nothing published (PNG 32/48 px on
+  transparent; BIMI needs SVG Tiny PS, DMARC quarantine/reject with
+  pct=100 - the domain is at p=none - and a VMC/CMC for Gmail). Owner
+  steps in docs/email-system.md.
+* Added: tests (email-appearance, email-boundaries, otp-brevo). 297/297
+  pass; tsc, eslint and next build clean.
+* Database: 20261223020000_email_logo_controls.sql not applied.
+
+--------------------
+
 [v1.29.0] - 2026-12-23
 
 R-06 and R-09 of the SEO roadmap, Bengali-first, plus dashboard

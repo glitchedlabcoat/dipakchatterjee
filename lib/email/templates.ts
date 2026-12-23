@@ -22,10 +22,13 @@
 import { formatInZone } from "@/lib/email/schedule";
 import {
   DEFAULT_EMAIL_APPEARANCE,
+  SITE_LOGO_ALT,
   emailPalette,
+  headerLogo,
   logoDisplaySize,
   type EmailAppearance,
   type EmailPalette,
+  type HeaderLogo,
 } from "@/lib/email/appearance";
 
 const MUTED = "#6b7280";
@@ -52,13 +55,15 @@ export function cleanSubject(value: string, max = 200): string {
 export type EmailLook = {
   /** Admin > Emails > Appearance; the original look when absent. */
   appearance?: EmailAppearance;
-  /** The website, for the optional link in the footer. */
+  /** The website: the DC logo's address and the optional link in the footer. */
   siteUrl?: string;
 };
 
 export type ResolvedLook = {
   appearance: EmailAppearance;
   palette: EmailPalette;
+  /** The header's logo, or null (turned off, or the DC icon with no https siteUrl). */
+  logo: HeaderLogo | null;
   /** The website link to show, or null (turned off, or no siteUrl). */
   websiteUrl: string | null;
 };
@@ -68,6 +73,7 @@ export function resolveLook(look: EmailLook = {}): ResolvedLook {
   return {
     appearance,
     palette: emailPalette(appearance),
+    logo: headerLogo(appearance, look.siteUrl),
     websiteUrl: appearance.showWebsiteLink && look.siteUrl ? look.siteUrl : null,
   };
 }
@@ -77,19 +83,21 @@ function displayHost(url: string): string {
 }
 
 /**
- * The header band's cell: the logo (when there is one) and the name with
- * its label, e.g. "Dipak Chatterjee | Complaint received". Without a logo
- * the name always shows; with one, the administrator may hide it. The
- * logo's alt text is the name, so an email app that blocks images still
- * shows who it is from.
+ * The header band's cell: the logo (unless it's turned off) and the name
+ * with its label, e.g. "Dipak Chatterjee | Complaint received". The logo
+ * sits at the left beside the name, or centred above it. The name always
+ * shows, except beside an uploaded logo the administrator says already
+ * contains it. The <img> has a fixed width and height and alt text ("DC"
+ * for the site's DC icon, else the name), so an email app that blocks
+ * images keeps the same layout and still shows who it is from.
  */
 export function headerCellHtml(opts: { brandName: string; tagline: string; look: ResolvedLook; padding?: string }): string {
-  const { appearance, palette } = opts.look;
-  const logo = appearance.logo;
-  const showName = !logo || appearance.showBrandName;
+  const { appearance, palette, logo } = opts.look;
+  const showName = !logo || logo.source === "site" || appearance.showBrandName;
+  const centred = logo !== null && appearance.logoAlign === "center";
   const name = showName ? `${escapeHtml(opts.brandName)} ` : "";
   const label = `<span style="color:${palette.label};font-weight:600;">${showName ? "| " : ""}${escapeHtml(opts.tagline)}</span>`;
-  const text = `<p style="margin:0;font-size:18px;line-height:1.3;color:${palette.onHeader};font-weight:700;">
+  const text = `<p style="margin:0;font-size:18px;line-height:1.3;color:${palette.onHeader};font-weight:700;${centred ? "text-align:center;" : ""}">
                   ${name}${label}
                 </p>`;
   const cellStyle = `background-color:${palette.header};padding:${opts.padding ?? "22px 32px"};`;
@@ -99,11 +107,20 @@ export function headerCellHtml(opts: { brandName: string; tagline: string; look:
               </td>`;
   }
   const size = logoDisplaySize(logo, appearance.logoSize);
+  const alt = logo.source === "site" ? SITE_LOGO_ALT : opts.brandName;
   const img = `<img src="${escapeHtml(logo.url)}" width="${size.width}" height="${size.height}" alt="${escapeHtml(
-    opts.brandName
+    alt
   )}" style="display:block;border:0;outline:none;text-decoration:none;width:${size.width}px;height:${size.height}px;max-width:100%;color:${
     palette.onHeader
-  };font-size:16px;font-weight:700;" />`;
+  };font-size:16px;font-weight:700;${centred ? "margin:0 auto;" : ""}" />`;
+  if (centred) {
+    return `<td align="center" style="${cellStyle}text-align:center;">
+                <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr>
+                  <td align="center" style="padding-bottom:10px;">${img}</td>
+                </tr></table>
+                ${text}
+              </td>`;
+  }
   return `<td style="${cellStyle}">
                 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
                   <td style="vertical-align:middle;padding-right:14px;">${img}</td>

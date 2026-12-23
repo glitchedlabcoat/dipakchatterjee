@@ -1,6 +1,8 @@
 // lib/email/appearance.ts and the shared header/footer in
 // lib/email/templates.ts: the saved look (Admin > Emails > Appearance)
-// reaches every template, the defaults reproduce the original emails,
+// reaches every template, the defaults are the original colours with the
+// site's DC icon as the logo (which can be turned off, resized, centred
+// or replaced by an upload),
 // stored values are re-checked on the way out, anything typed is escaped,
 // the required notices stay, and every colour choice stays readable.
 import { test } from "node:test";
@@ -10,13 +12,16 @@ const {
   BODY_TEXT,
   DARK_TEXT,
   DEFAULT_EMAIL_APPEARANCE,
+  SITE_LOGO_PATH,
   appearanceFromRow,
   appearanceToRow,
   contrastRatio,
   emailPalette,
+  headerLogo,
   isEmailLogoKey,
   logoDisplaySize,
   sameAppearance,
+  siteLogoUrl,
   validateAppearanceInput,
 } = await import("@/lib/email/appearance");
 const { renderComplaintReceipt, renderPlainMessage, renderTestEmail } = await import("@/lib/email/templates");
@@ -31,8 +36,10 @@ const LOGO = {
   height: 100,
 };
 const styled: Appearance = {
+  logoEnabled: true,
   logo: LOGO,
   logoSize: "medium",
+  logoAlign: "left",
   showBrandName: true,
   headerColor: "#0B3D2E",
   accentColor: "#F2C14E",
@@ -40,6 +47,7 @@ const styled: Appearance = {
   showWebsiteLink: true,
 };
 const SITE = "https://janatardipak.com";
+const DC_ICON = `${SITE}/email-logo.png`;
 const receipt = (appearance?: Appearance) =>
   renderComplaintReceipt({
     brandName: "Dipak Chatterjee",
@@ -51,19 +59,62 @@ const receipt = (appearance?: Appearance) =>
     appearance,
   });
 
-test("without a saved appearance every email looks exactly as before: navy header, saffron label, no logo, no extra footer", () => {
+test("by default every email has the site's DC icon at the left of the original navy header, and the name beside it", () => {
   const before = receipt();
   const defaults = receipt({ ...DEFAULT_EMAIL_APPEARANCE });
-  assert.equal(defaults.html, before.html);
+  assert.equal(defaults.html, before.html, "no saved appearance = the defaults");
   assert.equal(defaults.text, before.text);
   assert.ok(before.html.includes("background-color:#151F33"));
   assert.ok(before.html.includes("color:#C1832B"));
-  assert.ok(!before.html.includes("<img"));
+  assert.ok(before.html.includes(`<img src="${DC_ICON}" width="48" height="48" alt="DC"`), "medium, https, fixed size, alt text");
+  assert.ok(before.html.includes("Dipak Chatterjee <span"), "the name is written out as text beside it");
+  assert.ok(!before.html.includes('<table role="presentation" align="center"'), "at the left: no centred header table");
+  assert.ok(!before.html.includes("text-align:center;\">"), "and the header cell is not centred");
   assert.ok(!before.text.includes("\n-- \n"));
+  assert.ok(!before.text.includes("email-logo"), "no logo in the plain-text version");
 
-  const otp = buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST");
-  assert.equal(buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST", { appearance: { ...DEFAULT_EMAIL_APPEARANCE } }), otp);
+  const otp = buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST", { siteUrl: SITE });
+  assert.equal(buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST", { appearance: { ...DEFAULT_EMAIL_APPEARANCE }, siteUrl: SITE }), otp);
   assert.ok(otp.includes("#151F33"));
+  assert.ok(otp.includes(`src="${DC_ICON}"`), "the login code email too");
+});
+
+test("turned off, the header is the original one: no logo, just the name and label", () => {
+  const off = receipt({ ...DEFAULT_EMAIL_APPEARANCE, logoEnabled: false });
+  assert.ok(!off.html.includes("<img"));
+  assert.ok(off.html.includes("Dipak Chatterjee <span"));
+  const noSite = renderTestEmail({ brandName: "X", sentAt: new Date(0), timeZone: "UTC" });
+  assert.ok(!noSite.html.includes("<img"), "without the site's https address there is no DC icon to link to");
+});
+
+test("centred: the logo sits above the name, both centred, in email-safe markup", () => {
+  const centred = receipt({ ...DEFAULT_EMAIL_APPEARANCE, logoAlign: "center", logoSize: "large" });
+  assert.ok(centred.html.includes('<td align="center" style="background-color:#151F33;padding:22px 32px;text-align:center;">'));
+  assert.ok(centred.html.includes('<table role="presentation" align="center"'));
+  assert.ok(centred.html.includes(`<img src="${DC_ICON}" width="64" height="64" alt="DC"`), "large = 64 px");
+  assert.ok(centred.html.includes("margin:0 auto;"));
+  assert.ok(centred.html.includes("text-align:center;\">"), "the name line is centred too");
+  assert.ok(centred.html.indexOf("email-logo.png") < centred.html.indexOf("Dipak Chatterjee <span"), "logo above the name");
+});
+
+test("the DC icon always keeps the name beside it; only an uploaded logo can replace the name", () => {
+  const icon = receipt({ ...DEFAULT_EMAIL_APPEARANCE, showBrandName: false });
+  assert.ok(icon.html.includes("Dipak Chatterjee <span"), "the DC icon is a monogram, not the name");
+  const uploaded = receipt({ ...DEFAULT_EMAIL_APPEARANCE, logo: LOGO, showBrandName: false });
+  assert.ok(!uploaded.html.includes("Dipak Chatterjee <span"));
+  assert.ok(uploaded.html.includes('alt="Dipak Chatterjee"'));
+  assert.ok(!uploaded.html.includes("email-logo.png"), "the upload replaces the DC icon");
+});
+
+test("the DC icon's address: https only, from the site address", () => {
+  assert.equal(SITE_LOGO_PATH, "/email-logo.png");
+  assert.equal(siteLogoUrl("https://janatardipak.com"), "https://janatardipak.com/email-logo.png");
+  assert.equal(siteLogoUrl("https://janatardipak.com/"), "https://janatardipak.com/email-logo.png");
+  assert.equal(siteLogoUrl("http://localhost:3000"), null, "emails only load https images");
+  assert.equal(siteLogoUrl(undefined), null);
+  assert.deepEqual(headerLogo({ logoEnabled: true, logo: null }, SITE), { url: DC_ICON, width: 192, height: 192, source: "site" });
+  assert.deepEqual(headerLogo({ logoEnabled: true, logo: LOGO }, SITE), { ...LOGO, source: "uploaded" });
+  assert.equal(headerLogo({ logoEnabled: false, logo: LOGO }, SITE), null);
 });
 
 test("the saved logo, colours, footer text and website link reach the email, and the required notices stay", () => {
@@ -123,6 +174,19 @@ test("the website link appears only when it is turned on", () => {
   assert.ok(!noSite.html.includes('href="'), "no siteUrl given, so no link even when turned on");
 });
 
+test("before the logo-controls migration the logo is on, at the left; stored switch and position are re-checked", () => {
+  const older = appearanceToRow(styled) as Record<string, unknown>;
+  delete older.appearance_logo_enabled;
+  delete older.appearance_logo_align;
+  const read = appearanceFromRow(older);
+  assert.equal(read.logoEnabled, true);
+  assert.equal(read.logoAlign, "left");
+  assert.equal(appearanceFromRow({ appearance_logo_enabled: false }).logoEnabled, false);
+  assert.equal(appearanceFromRow({ appearance_logo_align: "center" }).logoAlign, "center");
+  assert.equal(appearanceFromRow({ appearance_logo_align: "right" }).logoAlign, "left");
+  assert.equal(appearanceFromRow({ appearance_logo_enabled: "no" as unknown as boolean }).logoEnabled, true);
+});
+
 test("stored values are re-checked: anything invalid falls back to the default", () => {
   assert.deepEqual(appearanceFromRow(null), DEFAULT_EMAIL_APPEARANCE);
   assert.deepEqual(appearanceFromRow({}), DEFAULT_EMAIL_APPEARANCE, "a row from before the migration");
@@ -151,6 +215,9 @@ test("saving and loading round-trips, and the defaults are stored as nulls", () 
   assert.equal(row.appearance_footer_text, null);
   assert.equal(row.appearance_show_brand_name, true);
   assert.equal(row.appearance_show_website_link, false);
+  assert.equal(row.appearance_logo_enabled, true);
+  assert.equal(row.appearance_logo_align, null, "left, the default, is stored as null");
+  assert.equal(appearanceToRow({ ...DEFAULT_EMAIL_APPEARANCE, logoAlign: "center" }).appearance_logo_align, "center");
   assert.ok(sameAppearance(appearanceFromRow(row), DEFAULT_EMAIL_APPEARANCE));
   assert.ok(!sameAppearance(styled, DEFAULT_EMAIL_APPEARANCE));
 });
@@ -176,6 +243,9 @@ test("input validation: structured values only", () => {
     { ...input, accentColor: "" },
     { ...input, footerText: "x".repeat(301) },
     { ...input, logoSize: "huge" },
+    { ...input, logoAlign: "right" },
+    { ...input, logoEnabled: "yes" },
+    { ...input, logoEnabled: undefined },
     { ...input, showBrandName: "yes" },
     { ...input, logo: { ...LOGO, url: "http://media.example.org/site-media/email-logo/9f1c.png" } },
     { ...input, logo: { ...LOGO, width: 0 } },

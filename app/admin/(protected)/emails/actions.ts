@@ -49,9 +49,12 @@ import {
 } from "@/lib/email/mailbox";
 import {
   APPEARANCE_COLUMNS,
+  DEFAULT_LOGO_ALIGN,
+  LOGO_CONTROL_COLUMNS,
   appearanceToRow,
   isEmailLogoKey,
   validateAppearanceInput,
+  type AppearanceRow,
   type EmailAppearance,
   type EmailAppearanceInput,
 } from "@/lib/email/appearance";
@@ -217,6 +220,8 @@ export async function saveEmailSettings(
 
 const APPEARANCE_MIGRATION_HINT =
   "Email appearance needs a database update that hasn't been applied yet: supabase/migrations/20261223010000_email_appearance.sql. Until then emails keep their original look.";
+const LOGO_CONTROLS_MIGRATION_HINT =
+  "Turning the logo off or centring it needs a database update that hasn't been applied yet: supabase/migrations/20261223020000_email_logo_controls.sql. Until then the logo stays on, at the left; everything else can be saved.";
 
 /**
  * Saves how every email looks (lib/email/appearance.ts). Structured values
@@ -255,10 +260,20 @@ export async function saveEmailAppearance(
     const { store } = createEmailRuntime();
     const current = await store.loadSettings();
     const service = createServiceClient();
-    const { error } = await service.from("email_settings").upsert(
-      { id: "default", ...appearanceToRow(value), updated_at: new Date().toISOString(), updated_by: ctx.user.id },
-      { onConflict: "id" }
-    );
+    const stamp = { id: "default", updated_at: new Date().toISOString(), updated_by: ctx.user.id };
+    const row = appearanceToRow(value);
+    const upsert = (fields: Partial<AppearanceRow>) =>
+      service.from("email_settings").upsert({ ...stamp, ...fields }, { onConflict: "id" });
+    let { error } = await upsert(row);
+    if (error && isMissingColumnError(error, LOGO_CONTROL_COLUMNS)) {
+      // Before 20261223020000 the logo is always on, at the left: saving
+      // exactly that works without the two newer columns.
+      if (!value.logoEnabled || value.logoAlign !== DEFAULT_LOGO_ALIGN) return { ok: false, error: LOGO_CONTROLS_MIGRATION_HINT };
+      const older = Object.fromEntries(
+        Object.entries(row).filter(([column]) => !(LOGO_CONTROL_COLUMNS as readonly string[]).includes(column))
+      ) as Partial<AppearanceRow>;
+      ({ error } = await upsert(older));
+    }
     if (error) {
       if (isMissingColumnError(error, APPEARANCE_COLUMNS)) return { ok: false, error: APPEARANCE_MIGRATION_HINT };
       throw new Error(`${error.code ?? ""} ${error.message}`);

@@ -48,6 +48,70 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.30.0",
+    date: "2026-12-23",
+    title: "The site's DC icon as the email logo, with on/off and position controls",
+    simple: {
+      summary: [
+        "Every email the site sends now shows the site's own \"DC\" icon, the same one as in the browser tab, at the top of the email next to the name. No upload is needed. This covers complaint receipts, office notifications, reminders, messages and replies, test emails and login codes.",
+        "Emails > Appearance can turn the logo off, put it at the left beside the name or centred above it, change its size, or replace it with an uploaded logo. Removing the upload goes back to the DC icon, and Restore defaults puts back the DC icon at the left, at medium size.",
+        "If an email app blocks images, the email still reads normally: the name stays written out as text and the picture keeps its space.",
+        "The logo some inboxes show next to the sender's name (BIMI) was checked: the DC icon doesn't qualify yet, and it would need DNS and email-policy changes by the owner. Nothing was changed there.",
+      ],
+      tutorial: [
+        "The DC icon appears in every email from this update on, with nothing to do.",
+        "Turning the logo off or centring it needs one more database update (20261223020000_email_logo_controls.sql). Until it's applied, those two controls on Emails > Appearance are greyed out with a note; everything else saves as usual.",
+        "Emails > Appearance > Logo: tick or untick \"Show a logo in emails\", pick a size and a position, check the preview, then press Save.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "v1.29.0 showed no logo in emails unless an administrator uploaded one, and a logo could only sit at the left. The site already has a mark, the DC tab icon (app/icon.tsx), but only as 32 and 48 px tab-icon images, too small for an email header on high-density screens.",
+      changes: [
+        {
+          type: "changed",
+          text: "The DC drawing (saffron #C1832B, bold, 0.625 x size, tight letter spacing) moved unchanged from app/icon.tsx to lib/brand-mark.tsx, and app/icon.tsx now calls it. The built /icon/32 and /icon/48 PNGs are byte-identical to before.",
+          files: ["lib/brand-mark.tsx", "app/icon.tsx"],
+        },
+        {
+          type: "added",
+          text: "/email-logo.png: the same drawing as a 192 px PNG (next/og ImageResponse, force-static, prerendered at build time), loaded by email apps from the site's https address and shown at 32-64 px so it stays sharp on high-density screens.",
+          files: ["app/email-logo.png/route.tsx"],
+        },
+        {
+          type: "changed",
+          text: "Email header: with no upload, headerLogo() returns the DC icon at the site's https address (no logo if that address isn't https). Alt text is \"DC\" for the icon and the name for an upload; the image has a fixed width and height, display:block and an alt-text colour, so a blocked image leaves a readable header. The DC icon always keeps the name as text beside it (show-name applies to uploads only). Centred uses an align=center table with margin:0 auto, the logo above the name. Plain-text bodies have no logo. Applies to every email through the shared header: receipts, notifications, reminders, compose, replies, test emails and the login code.",
+          files: ["lib/email/appearance.ts", "lib/email/templates.ts"],
+        },
+        {
+          type: "added",
+          text: "email_settings.appearance_logo_enabled (boolean, default true) and appearance_logo_align (NULL = left, or 'center'), in migration 20261223020000_email_logo_controls.sql (additive, re-runnable; not applied yet). Validated with the rest of the appearance on save and re-checked on load. Before the migration, the page shows a notice and disables the two controls; saveEmailAppearance() retries without the two columns when they hold their defaults, and refuses off or centred with a message naming the migration.",
+          files: [
+            "supabase/migrations/20261223020000_email_logo_controls.sql",
+            "app/admin/(protected)/emails/actions.ts",
+            "app/admin/(protected)/emails/appearance/page.tsx",
+            "types/database.types.ts",
+          ],
+        },
+        {
+          type: "added",
+          text: "Emails > Appearance: a \"Show a logo in emails\" switch, the logo in use in the preview box with where it comes from (the site's DC icon or your upload), an optional upload, \"Remove uploaded logo (use the DC icon again)\", size and position choices (disabled while the logo is off), a note on blocked images, and Restore defaults = DC icon, left, medium. Documented in docs/email-system.md.",
+          files: ["app/admin/(protected)/emails/appearance/EmailAppearanceForm.tsx", "docs/email-system.md"],
+        },
+        {
+          type: "added",
+          text: "BIMI (the inbox logo) checked; nothing changed. The favicon is a 32/48 px PNG on a transparent background, while BIMI needs a square SVG Tiny PS file, DMARC at quarantine or reject with pct=100 (janatardipak.com is at p=none), and for Gmail a VMC or CMC certificate. No DNS or DMARC record was touched; the owner's steps and the domain-wide effect of a stricter DMARC policy are in docs/email-system.md.",
+          files: ["docs/email-system.md"],
+        },
+        {
+          type: "added",
+          text: "Unit tests for the default DC icon in every email and the login code, logo off, centred markup, the name beside the DC icon versus an upload, the https-only logo address, reads before the migration, refused values, and saving before the migration (defaults retried, off/centred refused). Full suite 297/297 passing.",
+          files: ["tests/unit/email-appearance.test.ts", "tests/unit/email-boundaries.test.ts", "tests/unit/otp-brevo.test.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.29.0",
     date: "2026-12-23",
     title: "Full Bengali post titles, Bengali language markup, and email appearance controls",

@@ -6,8 +6,10 @@
 // with the values on screen and sample content, inside a sandboxed frame
 // (no scripts, no access to this page).
 //
-// The logo uploads to the public media bucket as soon as it's chosen, so
-// the preview can show it, but emails only use it after Save. A logo
+// The logo is the site's DC icon (the browser-tab icon) unless an
+// uploaded one replaces it; it can be turned off, resized and centred.
+// An uploaded logo goes to the public media bucket as soon as it's chosen,
+// so the preview can show it, but emails only use it after Save. A logo
 // uploaded here and then discarded (Discard changes, Restore defaults,
 // Remove, or another upload) is deleted again; the server deletes the
 // previously saved logo once a save replaces or removes it.
@@ -30,14 +32,18 @@ import {
   EMAIL_LOGO_MIN_PIXELS,
   FOOTER_TEXT_MAX,
   LIGHT_TEXT,
+  LOGO_ALIGNS,
   LOGO_SIZES,
+  SITE_LOGO_ALT,
   cleanFooterText,
   emailPalette,
+  headerLogo,
   isHexColor,
   logoDisplaySize,
   sameAppearance,
   type EmailAppearance,
   type EmailLogo,
+  type LogoAlign,
   type LogoSize,
 } from "@/lib/email/appearance";
 import {
@@ -55,6 +61,7 @@ import { saveEmailAppearance } from "../actions";
 const LOGO_TYPE_EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
 
 const SIZE_LABELS: Record<LogoSize, string> = { small: "Small", medium: "Medium", large: "Large" };
+const ALIGN_LABELS: Record<LogoAlign, string> = { left: "Left, beside the name", center: "Centred, above the name" };
 
 type PreviewKind = "receipt" | "notification" | "reminder" | "message" | "test" | "login";
 
@@ -73,8 +80,10 @@ const SAMPLE_REFERENCE = "REF-1A2B3C4D";
 const SAMPLE_CODE = "482913";
 
 type FormState = {
+  logoEnabled: boolean;
   logo: EmailLogo | null;
   logoSize: LogoSize;
+  logoAlign: LogoAlign;
   showBrandName: boolean;
   headerColor: string;
   accentColor: string;
@@ -234,6 +243,7 @@ function ColorField({
 export default function EmailAppearanceForm({
   initial,
   canEdit,
+  logoControlsReady,
   brandName,
   office,
   siteUrl,
@@ -241,6 +251,8 @@ export default function EmailAppearanceForm({
 }: {
   initial: EmailAppearance;
   canEdit: boolean;
+  /** False before 20261223020000_email_logo_controls.sql: the logo then stays on, at the left. */
+  logoControlsReady: boolean;
   /** The sender name from Email settings: the name in every email's header except the login code. */
   brandName: string;
   office: OfficeContact;
@@ -268,8 +280,10 @@ export default function EmailAppearanceForm({
   // What the emails would look like with the values on screen (the last
   // valid colour while one is being typed).
   const current: EmailAppearance = {
+    logoEnabled: form.logoEnabled,
     logo: form.logo,
     logoSize: form.logoSize,
+    logoAlign: form.logoAlign,
     showBrandName: form.showBrandName,
     headerColor: headerValid ? form.headerColor.trim().toUpperCase() : saved.headerColor,
     accentColor: accentValid ? form.accentColor.trim().toUpperCase() : saved.accentColor,
@@ -362,8 +376,10 @@ export default function EmailAppearanceForm({
     setStatus(null);
     startTransition(async () => {
       const result = await saveEmailAppearance({
+        logoEnabled: form.logoEnabled,
         logo: form.logo,
         logoSize: form.logoSize,
+        logoAlign: form.logoAlign,
         showBrandName: form.showBrandName,
         headerColor: form.headerColor,
         accentColor: form.accentColor,
@@ -382,7 +398,10 @@ export default function EmailAppearanceForm({
   }
 
   const disabled = !canEdit || isPending;
-  const logoBox = form.logo ? logoDisplaySize(form.logo, form.logoSize) : null;
+  // The logo the emails would show: the uploaded one, else the DC icon; none when turned off.
+  const shownLogo = headerLogo(current, siteUrl);
+  const logoBox = shownLogo ? logoDisplaySize(shownLogo, form.logoSize) : null;
+  const logoOff = !form.logoEnabled;
   const siteHost = siteUrl.replace(/^https?:\/\//, "");
 
   return (
@@ -417,20 +436,41 @@ export default function EmailAppearanceForm({
           <div>
             <p className="text-sm font-semibold text-navy-900 mb-1">Logo</p>
             <p className="text-xs text-ink-400">
-              Shown at the top left of every email, in the coloured header. Use a PNG, JPG or GIF of at most 1 MB (SVG and
-              WebP don&apos;t show in every email app), ideally one that reads well on the header colour. Without a logo,
-              the header shows the name only. Email apps that hide images show the name in its place.
+              Every email shows a logo in its coloured header. By default it&apos;s the site&apos;s <strong>DC icon</strong>,
+              the same one as the browser tab, so nothing needs uploading. You can upload a different logo instead (PNG,
+              JPG or GIF, at most 1 MB; SVG and WebP don&apos;t show in every email app) or turn the logo off. The name is
+              always written out as text too, so an email still says who it&apos;s from when an email app blocks images:
+              the logo&apos;s space stays and shows &ldquo;{SITE_LOGO_ALT}&rdquo; (or, for an uploaded logo, the name)
+              instead.
             </p>
           </div>
 
-          <div className="flex items-start gap-5">
+          <label className={`flex items-start gap-2.5 text-sm text-navy-900 ${!logoControlsReady ? "opacity-60" : ""}`}>
+            <input
+              type="checkbox"
+              checked={form.logoEnabled}
+              onChange={(e) => update({ logoEnabled: e.target.checked })}
+              disabled={disabled || !logoControlsReady}
+              className="mt-0.5 w-4 h-4 rounded border-line"
+            />
+            <span>
+              Show a logo in emails
+              <span className="block text-xs text-ink-400">
+                {logoControlsReady
+                  ? "Turn this off for a header with the name only."
+                  : "Needs a database update first (see the note at the top); until then the logo stays on."}
+              </span>
+            </span>
+          </label>
+
+          <div className={`flex items-start gap-5 ${logoOff ? "opacity-60" : ""}`}>
             <div
-              className="shrink-0 rounded-lg border border-line px-4 py-3 min-w-[9rem] min-h-[4.5rem] flex items-center"
+              className="shrink-0 rounded-lg border border-line px-4 py-3 min-w-[9rem] min-h-[4.5rem] flex items-center justify-center"
               style={{ backgroundColor: palette.header }}
             >
-              {form.logo && logoBox ? (
+              {shownLogo && logoBox ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={form.logo.url} alt="Logo preview" width={logoBox.width} height={logoBox.height} />
+                <img src={shownLogo.url} alt="Logo preview" width={logoBox.width} height={logoBox.height} />
               ) : (
                 <span className="text-xs font-semibold" style={{ color: palette.onHeader }}>
                   No logo
@@ -438,10 +478,23 @@ export default function EmailAppearanceForm({
               )}
             </div>
             <div className="flex-1 min-w-0">
+              <p className="text-xs text-ink-600 mb-2">
+                {form.logo ? (
+                  <>Using <strong>your uploaded logo</strong>.</>
+                ) : (
+                  <>Using <strong>the site&apos;s DC icon</strong> (the browser-tab icon).</>
+                )}
+              </p>
               <DropzoneUpload
                 accept="image/png,image/jpeg,image/gif"
-                disabled={disabled || uploading}
-                label={uploading ? "Uploading…" : form.logo ? "Drop a new logo to replace it, or click to browse" : "Drag & drop a logo, or click to browse"}
+                disabled={disabled || uploading || logoOff}
+                label={
+                  uploading
+                    ? "Uploading…"
+                    : form.logo
+                      ? "Drop a new logo to replace it, or click to browse"
+                      : "Optional: drop a different logo here, or click to browse"
+                }
                 onFiles={handleLogoFiles}
               />
               <div className="flex items-center justify-between mt-2">
@@ -460,7 +513,7 @@ export default function EmailAppearanceForm({
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-rust hover:text-rust/80 disabled:opacity-60"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    Remove logo
+                    Remove uploaded logo (use the DC icon again)
                   </button>
                 )}
               </div>
@@ -472,7 +525,7 @@ export default function EmailAppearanceForm({
             </div>
           </div>
 
-          <fieldset disabled={disabled || !form.logo} className="disabled:opacity-60">
+          <fieldset disabled={disabled || logoOff} className="disabled:opacity-60">
             <legend className="block text-sm font-medium text-navy-900 mb-1.5">Logo size</legend>
             <div className="flex flex-wrap gap-4">
               {(Object.keys(LOGO_SIZES) as LogoSize[]).map((size) => (
@@ -493,18 +546,42 @@ export default function EmailAppearanceForm({
             </p>
           </fieldset>
 
-          <label className={`flex items-start gap-2.5 text-sm text-navy-900 ${!form.logo ? "opacity-60" : ""}`}>
+          <fieldset disabled={disabled || logoOff || !logoControlsReady} className="disabled:opacity-60">
+            <legend className="block text-sm font-medium text-navy-900 mb-1.5">Logo position</legend>
+            <div className="flex flex-wrap gap-4">
+              {LOGO_ALIGNS.map((align) => (
+                <label key={align} className="flex items-center gap-2 text-sm text-ink">
+                  <input
+                    type="radio"
+                    name="logoAlign"
+                    value={align}
+                    checked={form.logoAlign === align}
+                    onChange={() => update({ logoAlign: align })}
+                  />
+                  {ALIGN_LABELS[align]}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-ink-400 mt-1.5">
+              {logoControlsReady
+                ? "Centred puts the logo above the name, with the name centred under it."
+                : "Needs a database update first (see the note at the top); until then the logo stays at the left."}
+            </p>
+          </fieldset>
+
+          <label className={`flex items-start gap-2.5 text-sm text-navy-900 ${logoOff || !form.logo ? "opacity-60" : ""}`}>
             <input
               type="checkbox"
               checked={form.showBrandName}
               onChange={(e) => update({ showBrandName: e.target.checked })}
-              disabled={disabled || !form.logo}
+              disabled={disabled || logoOff || !form.logo}
               className="mt-0.5 w-4 h-4 rounded border-line"
             />
             <span>
-              Show the name next to the logo
+              Show the name next to an uploaded logo
               <span className="block text-xs text-ink-400">
-                Turn this off if the logo already includes the name. Without a logo the name is always shown.
+                Turn this off only if your uploaded logo already includes the name. Beside the DC icon, or without a logo,
+                the name is always shown.
               </span>
             </span>
           </label>
@@ -644,7 +721,8 @@ export default function EmailAppearanceForm({
             </li>
             <li>
               <strong className="font-semibold text-ink-600">Restore defaults</strong>: fills in the original look (navy
-              header, saffron label, no logo, no footer text, no website link). Press Save to apply it.
+              header, saffron label, the site&apos;s DC icon at the left at medium size, no footer text, no website link).
+              Press Save to apply it.
             </li>
           </ul>
         </div>

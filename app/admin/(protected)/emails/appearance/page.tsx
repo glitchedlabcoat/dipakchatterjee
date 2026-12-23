@@ -1,7 +1,8 @@
 // app/admin/(protected)/emails/appearance/page.tsx
 //
-// How every email the site sends looks: logo, colours, a shared footer
-// line and a website link (lib/email/appearance.ts), with a live preview
+// How every email the site sends looks: the logo (the site's DC icon by
+// default, or an uploaded one), colours, a shared footer line and a
+// website link (lib/email/appearance.ts), with a live preview
 // of each kind of email. Every dashboard administrator can use it, like
 // the rest of Emails (saveEmailAppearance checks requireAdmin() again).
 // Reads go through the signed-in user's client, so email_settings' admin
@@ -34,6 +35,9 @@ export default async function EmailAppearancePage() {
   // is applied has no appearance_* columns: emails keep the original look
   // and saving would fail, so the form stays read-only until then.
   const missingColumns = !missingTable && row != null && !("appearance_show_brand_name" in row);
+  // Before 20261223020000_email_logo_controls.sql the logo is always on, at
+  // the left: everything else can be saved, those two controls can't.
+  const missingLogoControls = !missingTable && !missingColumns && row != null && !("appearance_logo_enabled" in row);
 
   return (
     <div>
@@ -53,10 +57,20 @@ export default async function EmailAppearancePage() {
           </p>
         </Notice>
       )}
+      {missingLogoControls && (
+        <Notice tone="warn" title="Database update needed for two logo settings">
+          <p>
+            Turning the logo off and centring it need a database change that hasn&apos;t been applied yet:{" "}
+            <code className="text-xs">supabase/migrations/20261223020000_email_logo_controls.sql</code>. Until it is, the
+            logo stays on, at the left. Everything else on this page can be saved.
+          </p>
+        </Notice>
+      )}
 
       <EmailAppearanceForm
         initial={settings.appearance}
         canEdit={!missingTable && !missingColumns}
+        logoControlsReady={!missingLogoControls}
         brandName={brandNameOf(settings)}
         office={{ email: site?.office_email?.trim() || null, address: site?.office_address?.trim() || null }}
         siteUrl={SITE_URL}

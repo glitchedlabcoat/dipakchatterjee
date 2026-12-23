@@ -237,8 +237,10 @@ export type Database = {
       // email_settings.appearance_*: added by hand from
       // supabase/migrations/20261223010000_email_appearance.sql, and
       // posts.language/title_en and site_settings.home_title from
-      // 20261223000000_post_language_and_home_title.sql (neither applied
-      // live yet; the code treats the columns as optional until they are).
+      // 20261223000000_post_language_and_home_title.sql (both applied live
+      // 2026-12-23). email_settings.appearance_logo_enabled/_align from
+      // 20261223020000_email_logo_controls.sql (not applied yet; the code
+      // treats them as optional until it is).
       email_inbound: {
         Row: {
           attachments: Json
@@ -430,6 +432,8 @@ export type Database = {
           appearance_accent_color: string | null
           appearance_footer_text: string | null
           appearance_header_color: string | null
+          appearance_logo_align: string | null
+          appearance_logo_enabled: boolean
           appearance_logo_height: number | null
           appearance_logo_path: string | null
           appearance_logo_size: string | null
@@ -461,6 +465,8 @@ export type Database = {
           appearance_accent_color?: string | null
           appearance_footer_text?: string | null
           appearance_header_color?: string | null
+          appearance_logo_align?: string | null
+          appearance_logo_enabled?: boolean
           appearance_logo_height?: number | null
           appearance_logo_path?: string | null
           appearance_logo_size?: string | null
@@ -492,6 +498,8 @@ export type Database = {
           appearance_accent_color?: string | null
           appearance_footer_text?: string | null
           appearance_header_color?: string | null
+          appearance_logo_align?: string | null
+          appearance_logo_enabled?: boolean
           appearance_logo_height?: number | null
           appearance_logo_path?: string | null
           appearance_logo_size?: string | null

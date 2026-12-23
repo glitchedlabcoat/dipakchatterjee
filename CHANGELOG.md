@@ -5,6 +5,27 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.30.0] - 2026-12-23
+
+The site's DC icon (the browser-tab icon) is now the default logo in every email, with dashboard controls to turn it off, centre it or replace it. **One additive migration, not applied yet** (the logo is on at the left until it is). No new environment variable. Email provider, sender, delivery, webhooks and authentication are unchanged; no DNS or DMARC record was touched.
+
+### Changed
+
+- **Shared DC drawing** (`lib/brand-mark.tsx`, new; `app/icon.tsx`): the tab icon's drawing (saffron `#C1832B`, bold, 0.625 × size) moved out unchanged. The built `/icon/32` and `/icon/48` PNGs are byte-identical to before.
+- **Email header** (`lib/email/appearance.ts`, `lib/email/templates.ts`): with no upload, `headerLogo()` gives the DC icon at the site's https address (no logo if that address isn't https). Alt text "DC" for the icon, the name for an upload; fixed width and height, `display:block` and an alt-text colour, so blocked images leave a readable header. The DC icon always keeps the name beside it as text (show-name applies to uploads only). Centred uses an `align="center"` table with `margin:0 auto`, logo above the name. Plain text has no logo. Applies to receipts, notifications, reminders, compose, replies, test emails and the login code.
+
+### Added
+
+- **`/email-logo.png`** (`app/email-logo.png/route.tsx`): the same drawing as a 192 px PNG (`ImageResponse`, `force-static`, prerendered at build), shown at 32–64 px.
+- **Logo on/off and position** (`supabase/migrations/20261223020000_email_logo_controls.sql`; `emails/actions.ts`, `emails/appearance/page.tsx`, `types/database.types.ts`): `email_settings.appearance_logo_enabled boolean not null default true` and `appearance_logo_align` (NULL = left, or `center`, checked). Validated on save and on load. Before the migration the page shows a notice and disables the two controls; saves with their defaults are retried without the columns, and off or centred is refused with a message naming the file.
+- **Emails > Appearance** (`EmailAppearanceForm.tsx`): "Show a logo in emails" switch, the logo in use with its source, optional upload, "Remove uploaded logo (use the DC icon again)", size and position (disabled while off), blocked-image note, Restore defaults = DC icon, left, medium. `docs/email-system.md` updated.
+- **BIMI checked, not eligible; nothing published:** the favicon is a 32/48 px PNG on a transparent background; BIMI needs a square SVG Tiny PS file, DMARC `p=quarantine` or `p=reject` with `pct=100` (the domain is at `p=none`), and for Gmail a VMC or CMC. Owner steps and the domain-wide effect of a stricter DMARC are in `docs/email-system.md`.
+- **Tests:** `email-appearance`, `email-boundaries` and `otp-brevo` additions (default icon, off, centred, name rules, https-only address, pre-migration reads and saves, refused values). 297/297 pass; `tsc`, ESLint and `next build` clean.
+
+### Database
+
+- `20261223020000_email_logo_controls.sql` is **not applied**. Apply it before turning the logo off or centring it.
+
 ## [v1.29.0] - 2026-12-23
 
 R-06 and R-09 of the SEO roadmap, Bengali-first, plus dashboard controls for how emails look. Post pages use the full Bengali headline as their title; Bengali content is marked `lang="bn"` inside the English interface; posts get a language and an optional admin-written English headline; the homepage gets an optional title setting; and a new Emails > Appearance page sets the logo, colours and footer of every email. **Two additive migrations, applied to the live database on 2026-12-23** (all values at their defaults, so nothing changes until an administrator sets them). No new environment variable. Email provider, sender, delivery, webhooks and authentication are unchanged.

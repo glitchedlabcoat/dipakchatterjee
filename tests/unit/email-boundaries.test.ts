@@ -62,12 +62,14 @@ mockModule("@/lib/r2", { r2PublicUrl: (key: string) => `${MEDIA_HOST}/${key}` })
 mockModule("@/lib/storage-delete", {
   deleteStoredMedia: async (_client: unknown, bucket: string, path: string) => void deletedMedia.push({ bucket, path }),
 });
+// What the database answers an upsert; a test can make it a missing-column error.
+let upsertReply: (row: Record<string, unknown>) => { error: unknown } = () => ({ error: null });
 mockModule("@/utils/supabase/admin", {
   createServiceClient: () => ({
     from: (table: string) => ({
-      upsert: async (row: unknown) => {
+      upsert: async (row: Record<string, unknown>) => {
         upserts.push({ table, row });
-        return { error: null };
+        return upsertReply(row);
       },
     }),
   }),
@@ -121,8 +123,10 @@ const settingsInput = {
 };
 
 const appearanceInput = {
+  logoEnabled: true,
   logo: null,
   logoSize: "medium" as const,
+  logoAlign: "left" as const,
   showBrandName: true,
   headerColor: "#151F33",
   accentColor: "#C1832B",
@@ -301,6 +305,8 @@ test("appearance save: structured values only, the logo must come from the media
     { ...appearanceInput, headerColor: "#151F33;background:url(x)" },
     { ...appearanceInput, footerText: "x".repeat(301) },
     { ...appearanceInput, logoSize: "huge" },
+    { ...appearanceInput, logoAlign: "right" },
+    { ...appearanceInput, logoEnabled: "no" },
     { ...appearanceInput, logo: { ...logo("a.png"), url: "http://media.example.org/site-media/email-logo/a.png" } },
     { ...appearanceInput, logo: { ...logo("a.png"), path: "site-media/other/a.png", url: `${MEDIA_HOST}/site-media/other/a.png` } },
     { ...appearanceInput, logo: { ...logo("a.svg") } },
@@ -328,6 +334,8 @@ test("appearance save: structured values only, the logo must come from the media
   assert.equal(row.appearance_accent_color, null, "a default colour is stored as null");
   assert.equal(row.appearance_footer_text, "Office of\nDipak Chatterjee");
   assert.equal(row.appearance_show_website_link, true);
+  assert.equal(row.appearance_logo_enabled, true);
+  assert.equal(row.appearance_logo_align, null, "left is the default");
   assert.deepEqual(deletedMedia, [], "no previous logo to delete");
 
   // Replacing the saved logo deletes the old file from the bucket.
@@ -335,6 +343,33 @@ test("appearance save: structured values only, the logo must come from the media
   const second = await actions.saveEmailAppearance({ ...appearanceInput, logo: logo("second.png") });
   assert.equal(second.ok, true);
   assert.deepEqual(deletedMedia, [{ bucket: "site-media", path: "site-media/email-logo/first.png" }]);
+});
+
+test("before the logo-controls migration: the defaults still save, turning the logo off or centring it is refused", async () => {
+  fresh();
+  upserts.length = 0;
+  upsertReply = (row) =>
+    "appearance_logo_enabled" in row
+      ? { error: { code: "PGRST204", message: "Could not find the 'appearance_logo_align' column of 'email_settings' in the schema cache" } }
+      : { error: null };
+  try {
+    const ok = await actions.saveEmailAppearance({ ...appearanceInput, headerColor: "#0B3D2E" });
+    assert.equal(ok.ok, true, JSON.stringify(ok));
+    assert.equal(upserts.length, 2, "tried with the new columns, then without");
+    const retried = (upserts[1] as { row: Record<string, unknown> }).row;
+    assert.equal("appearance_logo_enabled" in retried || "appearance_logo_align" in retried, false);
+    assert.equal(retried.appearance_header_color, "#0B3D2E", "everything else is saved");
+
+    for (const input of [{ ...appearanceInput, logoEnabled: false }, { ...appearanceInput, logoAlign: "center" as const }]) {
+      upserts.length = 0;
+      const refused = await actions.saveEmailAppearance(input);
+      assert.equal(refused.ok, false);
+      assert.match(refused.ok ? "" : refused.error, /20261223020000_email_logo_controls\.sql/);
+      assert.equal(upserts.length, 1, "no retry that would silently drop the choice");
+    }
+  } finally {
+    upsertReply = () => ({ error: null });
+  }
 });
 
 test("test email goes only to the signed-in administrator's own address", async () => {

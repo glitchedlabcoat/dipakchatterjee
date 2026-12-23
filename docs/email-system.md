@@ -256,21 +256,30 @@ In `/admin/emails/settings` (any dashboard administrator):
 
 | Setting | What it does | Stored in `email_settings` |
 |---|---|---|
-| Logo | PNG, JPG or GIF, up to 1 MB and 16–4000 px each way (SVG and WebP don't show in every email app). Uploaded to the public media bucket under `site-media/email-logo/`, shown at the top left of the header. Its alt text is the header name, so an email app that blocks images still shows who it's from. | `appearance_logo_url`, `_path`, `_width`, `_height` |
-| Logo size | Small, medium or large (32, 48 or 64 px tall); a very wide logo is narrowed to 240 px, keeping its shape. | `appearance_logo_size` |
-| Show the name next to the logo | Off if the logo already contains the name. Without a logo the name always shows. | `appearance_show_brand_name` |
+| Show a logo in emails | On by default. Off gives the original header: just the name and label. | `appearance_logo_enabled` |
+| Logo | By default the site's own **DC icon** (the browser-tab icon), no upload needed: `/email-logo.png`, a 192 px PNG drawn by the same code as the tab icon (`lib/brand-mark.tsx`), so the two can't drift apart. Optionally upload a different one: PNG, JPG or GIF, up to 1 MB and 16–4000 px each way (SVG and WebP don't show in every email app), stored in the public media bucket under `site-media/email-logo/`. Removing the upload goes back to the DC icon. Always an `https` address with a fixed width and height, so the layout holds when images are blocked. | `appearance_logo_url`, `_path`, `_width`, `_height` |
+| Logo size | Small, medium or large (32, 48 or 64 px tall); a very wide upload is narrowed to 240 px, keeping its shape. | `appearance_logo_size` |
+| Logo position | Left, beside the name (default), or centred above the name. | `appearance_logo_align` |
+| Show the name next to the logo | For an uploaded logo only: off if the logo already contains the name. The DC icon and "no logo" always show the name as text. | `appearance_show_brand_name` |
 | Header colour | The header band and buttons. Text on it switches between white and dark automatically; links and reference numbers on the white body use it only when it's dark enough. | `appearance_header_color` |
 | Accent colour | The label in the header ("\| Complaint received"); falls back to the header text colour if it's too faint on the header. | `appearance_accent_color` |
 | Footer text | Up to 300 characters of plain text under each email's own footer, in the HTML and plain-text versions (after a `-- ` line). Escaped; no HTML or links. Citizens receive it too: nothing private. | `appearance_footer_text` |
 | Website link | Adds the site's address at the very bottom. | `appearance_show_website_link` |
 
-- **Defaults** (every column NULL, or the migration not applied yet) reproduce the original look exactly: navy header, saffron label, no logo, no footer text, no link.
+- **Defaults** (every column NULL, or the migrations not applied yet): the original navy header and saffron label with the DC icon at the left at medium size, the name beside it, no footer text, no link.
+- **Alt text** is "DC" for the DC icon (the letters it shows) and the header name for an uploaded logo. The name is always live text in the DC-icon and no-logo headers, so an email app that blocks images still shows who it's from. The plain-text version of every email has no logo.
 - **Save** applies to emails rendered afterwards. Receipts, notifications and reminders are rendered when they're sent, so they pick it up at once; New Message, replies and test emails are rendered when queued, so a message already in the Outbox keeps the look it was written with. The login code reads the appearance when it's sent (giving up after 3 seconds and using the defaults, so a slow database never delays sign-in).
-- **Discard changes** returns the form to the saved look; **Restore defaults** fills in the original look and needs Save to apply. An uploaded logo that is never saved is deleted again; the previous logo is deleted from the bucket when a save replaces or removes it.
+- **Discard changes** returns the form to the saved look; **Restore defaults** fills in the default look (DC icon on, left, medium) and needs Save to apply. An uploaded logo that is never saved is deleted again; the previous logo is deleted from the bucket when a save replaces or removes it.
 - The page has a live preview of all six emails (HTML and plain text, wide and phone width) using sample content, in a sandboxed frame.
 - Required content is fixed in the templates and can't be edited here: why the citizen received a receipt, the no-outcome disclaimer, the login code's never-share warning.
-- **Migration:** `supabase/migrations/20261223010000_email_appearance.sql` (additive, re-runnable). Until it's applied, the page shows "Database update needed", Save is disabled, and every email keeps the default look.
-- **Logo host:** the logo is loaded by the recipient's email app from the public media domain (`R2_PUBLIC_DOMAIN`). If that's still an `r2.dev` address, some email apps may block or flag the image; a custom media domain is more reliable.
+- **Migrations:** `supabase/migrations/20261223010000_email_appearance.sql` (additive, re-runnable; applied live 2026-12-23). Until it's applied, the page shows "Database update needed", Save is disabled, and every email keeps the default look.
+- `supabase/migrations/20261223020000_email_logo_controls.sql` (additive, re-runnable) adds the on/off switch and the position. Until it's applied, the logo is always on at the left: the page says so, the switch and position are disabled, Save still works for everything else, and the server refuses "off" or "centred" with a message naming the file.
+- **Inbox logo (BIMI)**, the logo some inboxes show beside the sender in the message list, is a DNS feature, not part of the email. The DC icon doesn't qualify as it is (BIMI needs a square SVG Tiny PS file, a DMARC policy of quarantine or reject, and for Gmail a paid VMC/CMC certificate); nothing is published. If the owner wants it later, in this order:
+  1. Make sure every service that sends as `@janatardipak.com` passes SPF or DKIM in alignment (Brevo's DKIM keys are published at `brevo1`/`brevo2._domainkey`; there is no SPF record at the domain root), then raise DMARC from `p=none` to `p=quarantine` (with `pct=100`), and later `p=reject`. This affects **all** mail from the domain, not just the site's: anything unaligned goes to spam or is refused.
+  2. Get a square SVG Tiny PS version of the logo (`baseProfile="tiny-ps"`, a `<title>`, the letters as outlines, no images or scripts, a solid background, under 32 KB) and host it over https.
+  3. For Gmail, buy a VMC (needs a registered trademark) or CMC from a certificate authority, which also checks the SVG.
+  4. Publish `default._bimi.janatardipak.com TXT "v=BIMI1; l=https://…/logo.svg; a=https://…/certificate.pem"` at Hostinger.
+- **Logo host:** the DC icon is loaded by the recipient's email app from the site itself (`https://janatardipak.com/email-logo.png`, prerendered at build time). An uploaded logo is loaded from the public media domain (`R2_PUBLIC_DOMAIN`). If that's still an `r2.dev` address, some email apps may block or flag the image; a custom media domain is more reliable.
 
 ## Testing safely
 

@@ -1,10 +1,15 @@
 // lib/email/appearance.ts
 //
-// How every site-generated email looks: an optional logo (with its size,
-// and whether the name shows beside it), the header and accent colours,
-// one shared footer line and an optional link to the website. Edited at
-// Admin > Emails > Appearance and kept in public.email_settings
-// (appearance_* columns, supabase/migrations/20261223010000_email_appearance.sql).
+// How every site-generated email looks: the logo (on or off, its size and
+// alignment, and whether the name shows beside it), the header and accent
+// colours, one shared footer line and an optional link to the website.
+// Edited at Admin > Emails > Appearance and kept in public.email_settings
+// (appearance_* columns: supabase/migrations/20261223010000_email_appearance.sql
+// and 20261223020000_email_logo_controls.sql).
+//
+// The logo is the site's own "DC" icon (the browser-tab icon, app/icon.tsx,
+// served for emails at /email-logo.png) unless an administrator uploads a
+// different one.
 //
 // Structured values only, never HTML. Every value is checked twice: when
 // an administrator saves it (appearanceInputSchema) and again whenever
@@ -12,9 +17,9 @@
 // #RRGGBB colour into a style attribute or anything but an https URL into
 // an <img>. The templates escape the footer text.
 //
-// The defaults are the original look (navy header, saffron label, no
-// logo, no footer line, no link), which is also what every email gets
-// before the migration is applied (the columns are absent).
+// The defaults: navy header, saffron label, the DC icon at the left at
+// medium size, no footer line, no link. Before the migrations are applied
+// (the columns are absent) every email gets exactly these defaults.
 //
 // Pure (no server-only imports): the admin preview renders the real
 // templates with these values in the browser.
@@ -44,6 +49,21 @@ export const EMAIL_LOGO_KEY_PREFIX = `site-media/${EMAIL_LOGO_FOLDER}/`;
 
 export const FOOTER_TEXT_MAX = 300;
 
+/**
+ * The site's DC icon for emails: app/email-logo.png/route.tsx renders the
+ * same mark as the browser-tab icon (lib/brand-mark.tsx) as a square PNG,
+ * large enough to stay sharp at the "large" size on high-density screens.
+ */
+export const SITE_LOGO_PATH = "/email-logo.png";
+export const SITE_LOGO_PIXELS = 192;
+/** The icon is the letters "DC", so that is its text alternative; the name is always shown beside it. */
+export const SITE_LOGO_ALT = "DC";
+
+/** "left": beside the name. "center": centred above it. */
+export const LOGO_ALIGNS = ["left", "center"] as const;
+export type LogoAlign = (typeof LOGO_ALIGNS)[number];
+export const DEFAULT_LOGO_ALIGN: LogoAlign = "left";
+
 export type EmailLogo = {
   url: string;
   /** Storage key, deleted when the logo is replaced or removed. */
@@ -54,9 +74,13 @@ export type EmailLogo = {
 };
 
 export type EmailAppearance = {
+  /** Show a logo in the header at all. */
+  logoEnabled: boolean;
+  /** An uploaded logo; null means the site's DC icon. */
   logo: EmailLogo | null;
   logoSize: LogoSize;
-  /** Show the name beside the logo. Without a logo the name always shows. */
+  logoAlign: LogoAlign;
+  /** Show the name beside an uploaded logo. With the DC icon, or no logo, the name always shows. */
   showBrandName: boolean;
   /** Header band and buttons. */
   headerColor: string;
@@ -67,8 +91,10 @@ export type EmailAppearance = {
 };
 
 export const DEFAULT_EMAIL_APPEARANCE: EmailAppearance = Object.freeze({
+  logoEnabled: true,
   logo: null,
   logoSize: DEFAULT_LOGO_SIZE,
+  logoAlign: DEFAULT_LOGO_ALIGN,
   showBrandName: true,
   headerColor: DEFAULT_HEADER_COLOR,
   accentColor: DEFAULT_ACCENT_COLOR,
@@ -88,7 +114,12 @@ export const APPEARANCE_COLUMNS = [
   "appearance_accent_color",
   "appearance_footer_text",
   "appearance_show_website_link",
+  "appearance_logo_enabled",
+  "appearance_logo_align",
 ] as const;
+
+/** Added later (20261223020000_email_logo_controls.sql): the logo switch and alignment. */
+export const LOGO_CONTROL_COLUMNS = ["appearance_logo_enabled", "appearance_logo_align"] as const;
 
 export type AppearanceRow = {
   appearance_logo_url: string | null;
@@ -101,6 +132,8 @@ export type AppearanceRow = {
   appearance_accent_color: string | null;
   appearance_footer_text: string | null;
   appearance_show_website_link: boolean;
+  appearance_logo_enabled: boolean;
+  appearance_logo_align: string | null;
 };
 
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -135,6 +168,33 @@ function isLogoSize(value: unknown): value is LogoSize {
   return typeof value === "string" && (LOGO_SIZE_NAMES as string[]).includes(value);
 }
 
+function isLogoAlign(value: unknown): value is LogoAlign {
+  return typeof value === "string" && (LOGO_ALIGNS as readonly string[]).includes(value);
+}
+
+/** The DC icon's address on the site, or null when the site address isn't https (emails only load https images). */
+export function siteLogoUrl(siteUrl: string | null | undefined): string | null {
+  if (!siteUrl || !isHttpsUrl(siteUrl)) return null;
+  return `${siteUrl.replace(/\/+$/, "")}${SITE_LOGO_PATH}`;
+}
+
+export type HeaderLogo = {
+  url: string;
+  /** Natural size of the image in pixels. */
+  width: number;
+  height: number;
+  /** "site": the DC icon; "uploaded": an administrator's own logo. */
+  source: "site" | "uploaded";
+};
+
+/** The logo an email's header shows, or null: turned off, or the DC icon without an https site address. */
+export function headerLogo(appearance: Pick<EmailAppearance, "logoEnabled" | "logo">, siteUrl: string | null | undefined): HeaderLogo | null {
+  if (!appearance.logoEnabled) return null;
+  if (appearance.logo) return { ...appearance.logo, source: "uploaded" };
+  const url = siteLogoUrl(siteUrl);
+  return url ? { url, width: SITE_LOGO_PIXELS, height: SITE_LOGO_PIXELS, source: "site" } : null;
+}
+
 /**
  * Plain footer text: control characters out (line breaks kept), Windows
  * line ends unified, each line trimmed, at most one blank line in a row.
@@ -167,8 +227,11 @@ export function appearanceFromRow(row: Partial<AppearanceRow> | null | undefined
       : null;
   const footer = typeof row.appearance_footer_text === "string" ? cleanFooterText(row.appearance_footer_text) : "";
   return {
+    // Absent (before 20261223020000) or anything but false: on.
+    logoEnabled: row.appearance_logo_enabled !== false,
     logo,
     logoSize: isLogoSize(row.appearance_logo_size) ? row.appearance_logo_size : DEFAULT_LOGO_SIZE,
+    logoAlign: isLogoAlign(row.appearance_logo_align) ? row.appearance_logo_align : DEFAULT_LOGO_ALIGN,
     showBrandName: row.appearance_show_brand_name !== false,
     headerColor: isHexColor(row.appearance_header_color) ? row.appearance_header_color.toUpperCase() : DEFAULT_HEADER_COLOR,
     accentColor: isHexColor(row.appearance_accent_color) ? row.appearance_accent_color.toUpperCase() : DEFAULT_ACCENT_COLOR,
@@ -190,6 +253,8 @@ export function appearanceToRow(appearance: EmailAppearance): AppearanceRow {
     appearance_accent_color: appearance.accentColor === DEFAULT_ACCENT_COLOR ? null : appearance.accentColor,
     appearance_footer_text: appearance.footerText,
     appearance_show_website_link: appearance.showWebsiteLink,
+    appearance_logo_enabled: appearance.logoEnabled,
+    appearance_logo_align: appearance.logoAlign === DEFAULT_LOGO_ALIGN ? null : appearance.logoAlign,
   };
 }
 
@@ -208,6 +273,7 @@ const hexColor = (label: string) =>
     .transform((v) => v.toUpperCase());
 
 export const appearanceInputSchema = z.object({
+  logoEnabled: z.boolean(),
   logo: z
     .object({
       url: z.string().refine(isHttpsUrl, "The logo address isn't valid. Upload the logo again."),
@@ -217,6 +283,7 @@ export const appearanceInputSchema = z.object({
     })
     .nullable(),
   logoSize: z.enum(["small", "medium", "large"]),
+  logoAlign: z.enum(LOGO_ALIGNS),
   showBrandName: z.boolean(),
   headerColor: hexColor("The header colour"),
   accentColor: hexColor("The accent colour"),
