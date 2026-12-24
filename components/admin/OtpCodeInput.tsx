@@ -29,12 +29,21 @@
 // type="text" with inputMode="numeric", not type="number": no spinner, no
 // "e" or thousands separators, and a leading 0 stays.
 //
+// The editing rules (what typing and pasting do to the code) are in
+// lib/otp-input.ts, with unit tests.
+//
+// In forced-colors mode (Windows High Contrast) the browser would repaint
+// the input's transparent text and caret, drawing the code over the first
+// box, and would drop the boxes' rings: the input opts out of forced
+// colours, and the active or selected boxes get a system-colour outline.
+//
 // The code never leaves this field except as the value the form submits:
 // it isn't logged, put in a URL or used in a message.
 
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { pastedCode, typedCode } from "@/lib/otp-input";
 
 export default function OtpCodeInput({
   id,
@@ -120,36 +129,31 @@ export default function OtpCodeInput({
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const raw = e.target.value;
-    const digits = raw.replace(/\D/g, "");
-    // Something other than a digit went in and brought no new digit (a
-    // letter typed, perhaps over a selected digit): keep the code as it
-    // was, so a stray key never deletes a digit, and say why. Text that
-    // does bring digits, such as an autofilled "123 456", is kept as its
-    // digits.
-    if (/\D/.test(raw) && digits.length <= value.length) {
+    // A stray key (a letter, perhaps over a selected digit) keeps the code
+    // as it was and says why; see typedCode.
+    const next = typedCode(e.target.value, value, length);
+    if (next === null) {
       onHint?.("The code is digits only (0–9).");
       requestAnimationFrame(syncSelection);
       return;
     }
     onHint?.(null);
-    onChange(digits.slice(0, length));
+    onChange(next);
   }
 
   function handlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
     e.preventDefault();
-    const pasted = e.clipboardData.getData("text").replace(/\D/g, "");
-    if (!pasted) {
-      onHint?.(`That paste had no digits. The code is ${length} digits (0–9).`);
-      return;
-    }
     const el = e.currentTarget;
     const start = el.selectionStart ?? value.length;
     const end = el.selectionEnd ?? start;
-    const next = (pasted.length >= length ? pasted : value.slice(0, start) + pasted + value.slice(end)).slice(0, length);
-    pendingCaret.current = pasted.length >= length ? next.length : start + pasted.length;
+    const result = pastedCode(value, start, end, e.clipboardData.getData("text"), length);
+    if (!result) {
+      onHint?.(`That paste had no digits. The code is ${length} digits (0–9).`);
+      return;
+    }
+    pendingCaret.current = result.caret;
     onHint?.(null);
-    onChange(next);
+    onChange(result.code);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -200,11 +204,16 @@ export default function OtpCodeInput({
         {Array.from({ length }, (_, i) => {
           const digit = value[i] ?? "";
           const active = isActive(i);
+          const selected = isSelected(i);
           return (
             <div
               key={i}
               className={`h-12 sm:h-14 rounded-md border flex items-center justify-center text-2xl font-semibold text-ink tabular-nums transition-colors ${
-                isSelected(i) ? "bg-saffron/10 ring-2 ring-saffron/30" : "bg-white"
+                selected ? "bg-saffron/10 ring-2 ring-saffron/30" : "bg-white"
+              } ${
+                active || selected
+                  ? "forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-solid forced-colors:outline-[color:Highlight]"
+                  : ""
               } ${
                 active
                   ? "border-saffron ring-2 ring-saffron/30"
@@ -215,7 +224,7 @@ export default function OtpCodeInput({
                       : "border-line"
               }`}
             >
-              {digit || (active && i === value.length ? <span className="w-px h-6 bg-ink motion-safe:animate-pulse" /> : null)}
+              {digit || (active && i === value.length ? <span className="w-px h-6 bg-ink motion-safe:animate-pulse forced-color-adjust-none forced-colors:bg-[color:CanvasText]" /> : null)}
             </div>
           );
         })}
@@ -246,7 +255,7 @@ export default function OtpCodeInput({
           syncSelection();
         }}
         onBlur={() => setFocused(false)}
-        className="absolute inset-0 w-full h-full rounded-md border-0 bg-transparent text-base text-transparent caret-transparent outline-none selection:bg-transparent autofill:[-webkit-text-fill-color:transparent] autofill:[transition:background-color_99999s_ease-out]"
+        className="absolute inset-0 w-full h-full rounded-md border-0 bg-transparent text-base text-transparent caret-transparent outline-none selection:bg-transparent forced-color-adjust-none autofill:[-webkit-text-fill-color:transparent] autofill:[transition:background-color_99999s_ease-out]"
       />
     </div>
   );

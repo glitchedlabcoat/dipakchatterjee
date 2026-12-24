@@ -5,6 +5,32 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.34.0] - 2026-12-24
+
+The admin sign-in code is entered in six digit boxes, with fixes for Windows High Contrast and voice control. The six-box input was committed before this entry without one of its own; this entry records it together with the review fixes. No migration, no environment variable, no server change. The code length, its 10-minute lifetime, the attempt limit, resend and recovery codes are unchanged.
+
+**What the review found:**
+- **Forced colors (Windows High Contrast):** the browser repaints an input's colour and caret, so the real input's transparent text, which lies over the boxes, showed the typed digits and the caret over box 1. Forced colors also drop the active box's ring, the only sign of where the next digit goes.
+- **Label in name (WCAG 2.5.3):** the field's name was a hidden label, "6-digit code", while the visible heading said "Enter your verification code".
+- **A formatted code over a full code:** "654 321" autofilled or dictated over a full code was refused as "digits only".
+- **Security:** no findings. The code isn't logged, put in a URL or used in a message.
+
+### Added
+
+- **Six-box code input** `components/admin/OtpCodeInput.tsx`, used by `app/admin/verify-otp/VerifyOtpForm.tsx`:
+  - **One real input** (`type="text"`, `inputMode="numeric"`, `autoComplete="one-time-code"`, `pattern="[0-9]{6}"`, `aria-describedby`, `aria-invalid`) lies over six `aria-hidden` boxes with transparent text and caret, so screen readers meet one field.
+  - **Typing:** digits only, never more than six; a stray key changes nothing and says why.
+  - **Paste:** the digits are taken from the pasted text. A full code replaces the field, a shorter one goes in at the caret.
+  - **Keyboard and pointer:** Left/Right, Home/End, and a click or tap selects a box. Enter with an incomplete code says how many digits are missing.
+  - **Messages:** hints and server errors share one `role="alert"` area. After a refused code, the field is focused with the code selected.
+- **Tests** `tests/unit/otp-input.test.ts`: typing, stray keys, autofilled text, full and partial pastes, a paste without digits. `tests/unit/reports.test.ts` expects v1.34.0.
+
+### Fixed
+
+- **Forced colors:** the input has `forced-color-adjust: none`. The active or selected boxes get a 2 px `Highlight` outline in forced colors only, and an empty box's caret uses `CanvasText`. Checked in headless Chromium with forced colors off and on.
+- **Label in name:** the visible heading is the field's `<label>`, and the hidden "6-digit code" label is gone. "6-digit code" is still announced through the help text.
+- **Typing and paste rules** moved into `lib/otp-input.ts` (`typedCode`, `pastedCode`), which doesn't touch the page. A change that contains something other than a digit is refused only when it loses digits or leaves the code unchanged.
+
 ## [v1.33.0] - 2026-12-24
 
 Every email now fits a phone screen. The DC logo keeps its shape, and the header and spacing tighten on small screens. Desktop is unchanged. No migration, no environment variable and no DNS change. Brevo delivery, the sender, authentication and webhooks are unchanged.

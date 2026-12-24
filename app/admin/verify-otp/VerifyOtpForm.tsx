@@ -183,7 +183,9 @@ export default function VerifyOtpForm({
           <form onSubmit={handleSubmit} className="bg-white border border-line rounded-xl p-6 space-y-5">
             <div className="flex items-center gap-2 text-navy-900">
               <ShieldCheck className="w-5 h-5 text-saffron-600 shrink-0" />
-              <p className="text-sm font-semibold">Enter your verification code</p>
+              <label htmlFor="otp" className="text-sm font-semibold">
+                Enter your verification code
+              </label>
             </div>
             <p id="otp-help" className="text-xs text-ink-400 -mt-3">
               {view.code ? (
@@ -200,9 +202,6 @@ export default function VerifyOtpForm({
             </p>
 
             <div>
-              <label htmlFor="otp" className="sr-only">
-                6-digit code
-              </label>
               <OtpCodeInput
                 id="otp"
                 ref={otpRef}

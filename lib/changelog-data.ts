@@ -48,6 +48,53 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.34.0",
+    date: "2026-12-24",
+    title: "Sign-in code as six digit boxes, with fixes for High Contrast and voice control",
+    simple: {
+      summary: [
+        "The sign-in code page now shows six boxes, one for each digit, instead of one text box. Type the code, or paste it straight from the email: spaces and words around the code are ignored. On a phone the number keypad opens, and the phone can offer the code from the email. Only digits go in. A stray letter changes nothing, and the page says why. Pressing Enter before all six digits are in says how many are still missing. If a code is refused, the field is selected again, so the next code can be typed straight over it.",
+        "The code itself works exactly as before: six digits, valid for 10 minutes, the same limit on attempts, the same \"Send the code again\" and the same recovery codes.",
+        "Two fixes for people who use accessibility settings. With Windows High Contrast turned on, the digits no longer pile up in the first box, and the box being typed in is outlined. The heading \"Enter your verification code\" is now the field's name, so voice control and screen readers use the same words that are on the screen.",
+      ],
+      tutorial: [
+        "Sign in as usual. After the password, type or paste the 6-digit code from the email.",
+        "To change one digit, click or tap its box and type the new digit. The Left and Right arrow keys move between boxes.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "The six-box input itself was committed before this entry, without a changelog entry of its own; this entry records it together with the review fixes. Review findings: (1) Forced colors (Windows High Contrast): the browser repaints an input's color and caret-color, so the transparent text of the real input, which lies over the six boxes, was drawn in the system text colour. Headless Chromium with forcedColors \"active\" showed the typed digits and the native caret over box 1. Forced colors also drop box-shadow, so the active box's ring, the only sign of where the next digit goes, disappeared. (2) Label in name (WCAG 2.5.3): the field's name was a hidden label, \"6-digit code\", while the visible heading said \"Enter your verification code\". (3) The rule that refuses a stray key refused any change that contained something other than a digit and didn't add digits, so a formatted code such as \"654 321\" autofilled or dictated over a full code was refused as \"digits only\". Security review: no findings.",
+      changes: [
+        {
+          type: "added",
+          text: "Six-box code input, OtpCodeInput, used by the sign-in code page. There is one real <input>: type=\"text\" with inputMode=\"numeric\", autoComplete=\"one-time-code\", pattern=\"[0-9]{6}\", required, aria-describedby pointing to the help text and the message area, and aria-invalid when a code was refused or a hint shows. It lies over six aria-hidden boxes with transparent text and caret, at 16 px so iOS doesn't zoom, so screen readers meet one field. The boxes show the digits, the active box (saffron border and ring, with a caret when empty) and a refused code (red borders). Typing takes digits only, never more than six; a stray key changes nothing and shows \"The code is digits only (0–9).\" A paste takes the digits from the pasted text: a full code replaces the field, a shorter one goes in at the caret, and a paste with no digits shows a hint. Left/Right move one box, Home and End go to the first box and the end, a click or tap selects that box's digit, and Enter with an incomplete code says how many digits are missing. Hints and server errors share one role=\"alert\" message area. After a refused code the field is focused with the code selected. Unchanged: code length, server checks (verifyLoginOtp), the 30-second resend cooldown, the recovery-code form, the loading state and the navigation on success. The code isn't logged, put in a URL or used in a message.",
+          files: ["components/admin/OtpCodeInput.tsx", "app/admin/verify-otp/VerifyOtpForm.tsx"],
+        },
+        {
+          type: "fixed",
+          text: "Forced colors: the input has forced-color-adjust: none, so its text and caret stay transparent. In forced colors only, the active or selected boxes get a 2 px Highlight outline, and an empty active box's drawn caret uses CanvasText. The boxes themselves still follow the system colours. Checked in headless Chromium at 390 px, dark scheme, with forced colors off and on: no digits over box 1, the active box outlined, and normal mode unchanged.",
+          files: ["components/admin/OtpCodeInput.tsx"],
+        },
+        {
+          type: "fixed",
+          text: "Label in name: the visible heading \"Enter your verification code\" is now the field's <label for=\"otp\">, and the hidden \"6-digit code\" label is gone. The accessibility tree shows textbox \"Enter your verification code\". \"6-digit code\" is still announced through the help text (aria-describedby). Clicking the heading focuses the field.",
+          files: ["app/admin/verify-otp/VerifyOtpForm.tsx"],
+        },
+        {
+          type: "fixed",
+          text: "Typing and paste rules moved into lib/otp-input.ts, which doesn't touch the page: typedCode() and pastedCode(). A change that contains something other than a digit is now refused only when it loses digits or leaves the code unchanged, so a stray letter, even over a selected digit, still never deletes a digit, while \"654 321\" over a full code becomes 654321.",
+          files: ["lib/otp-input.ts", "components/admin/OtpCodeInput.tsx"],
+        },
+        {
+          type: "added",
+          text: "Tests:\n- typing and deleting digits, at most six, a leading 0 kept;\n- a letter or other key never changes the code (at the end, over a selected digit, over the whole code, a space, \"e\");\n- autofilled or dictated text keeps its digits, including a formatted code over a full code;\n- a paste takes the digits, and a whole code (or more) replaces the field;\n- a shorter paste goes in at the selection, never past six digits;\n- a paste without digits changes nothing.\nAlso checked in headless Chromium at 320, 360, 412 and 1280 px: every typing, paste, keyboard, click and refused-code step, and no digits in the browser console.",
+          files: ["tests/unit/otp-input.test.ts", "tests/unit/reports.test.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.33.0",
     date: "2026-12-24",
     title: "Emails fit phones: the DC logo keeps its shape, and the header and spacing tighten on small screens",

@@ -8,6 +8,49 @@ rewritten.
 
 --------------------
 
+[v1.34.0] - 2026-12-24
+
+The admin sign-in code is entered in six digit boxes, with fixes for
+Windows High Contrast and voice control. The six-box input was committed
+before this entry without one of its own; this entry records it together
+with the review fixes. No migration, no environment variable, no server
+change. Code length, lifetime, attempt limit, resend and recovery codes
+are unchanged.
+
+What the review found:
+- Forced colors (Windows High Contrast): the browser repainted the real
+  input's transparent text, so the typed digits and the caret showed over
+  box 1, and the active box's ring disappeared.
+- Label in name (WCAG 2.5.3): the field's name was a hidden "6-digit
+  code" label; the visible heading said "Enter your verification code".
+- "654 321" autofilled or dictated over a full code was refused.
+- Security: no findings. The code isn't logged, put in a URL or used in
+  a message.
+
+* Added: the six-box code input, components/admin/OtpCodeInput.tsx, used
+  by app/admin/verify-otp/VerifyOtpForm.tsx.
+  - One real input (numeric keypad, one-time-code autofill, pattern,
+    aria-describedby, aria-invalid) over six aria-hidden boxes, so screen
+    readers meet one field.
+  - Digits only, at most six; a stray key changes nothing and says why.
+  - A paste takes the digits; a full code replaces the field.
+  - Left/Right, Home/End, click or tap a box; Enter on an incomplete code
+    says how many digits are missing.
+  - One role="alert" message area; after a refused code the field is
+    focused with the code selected.
+* Fixed: forced colors. The input has forced-color-adjust: none; the
+  active or selected boxes get a Highlight outline and an empty box's
+  caret uses CanvasText, in forced colors only.
+* Fixed: the visible heading is now the field's <label>; the hidden
+  "6-digit code" label is gone (still announced through the help text).
+* Fixed: typing and paste rules moved into lib/otp-input.ts (typedCode,
+  pastedCode). A change with something other than a digit is refused
+  only when it loses digits or leaves the code unchanged.
+* Added: tests, tests/unit/otp-input.test.ts (typing, stray keys,
+  autofill, pastes); tests/unit/reports.test.ts expects v1.34.0.
+
+--------------------
+
 [v1.33.0] - 2026-12-24
 
 Every email now fits a phone screen. The DC logo keeps its shape, and the
