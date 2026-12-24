@@ -62,7 +62,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
       tutorial: [
         "If a code doesn't arrive: read the message on the code page, wait a minute, check spam, then press \"Send the code again\". It repeats the same code.",
         "If codes can't get through (the page says Brevo isn't responding or is refusing): the owner runs `npm run admin:recovery-code -- --email <admin's address>` from the site's folder, on a computer with the Supabase command-line tool signed in. It prints a code like XXXXX-XXXXX-XXXXX-XXXXX, shown once. Give it to the admin by phone or in person. They enter their password, then choose \"Can't get the email? Use a recovery code\".",
-        "The database update for recovery codes, the sign-in list and same-code resend (20261224000000_admin_login_resilience.sql) is NOT applied yet. Until it is, sign-in keeps every other fix, but recovery codes aren't available and the list stays empty.",
+        "The database update for recovery codes, the sign-in list and same-code resend (20261224000000_admin_login_resilience.sql) was applied to the live database on 24 Dec 2026 at 10:52, so all three work now.",
         "Don't switch two-step sign-in off to get in: use a recovery code.",
       ],
     },
@@ -115,7 +115,7 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         },
         {
           type: "added",
-          text: "Migration 20261224000000_admin_login_resilience.sql (additive, re-runnable, one transaction): admin_otp_codes gains code_ciphertext, last_sent_at and send_count; it creates admin_login_events and admin_recovery_codes (RLS on, no client access) and the audit trigger. NOT applied yet. Until it is, the code falls back to the original columns: sign-in works with every other fix, recovery reports \"not switched on yet\", and nothing is recorded.",
+          text: "Migration 20261224000000_admin_login_resilience.sql (additive, re-runnable, one transaction): admin_otp_codes gains code_ciphertext, last_sent_at and send_count; it creates admin_login_events and admin_recovery_codes (RLS on, no client access) and the audit trigger. Applied to the live database on 2026-12-24 at 10:52 IST and verified (columns present, RLS on, no client grants, trigger enabled). Without it, the code falls back to the original columns: sign-in works with every other fix, recovery reports \"not switched on yet\", and nothing is recorded.",
           files: ["supabase/migrations/20261224000000_admin_login_resilience.sql", "types/database.types.ts"],
         },
         {

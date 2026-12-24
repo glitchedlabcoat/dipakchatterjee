@@ -7,7 +7,7 @@ retroactively rewritten.
 
 ## [v1.31.0] - 2026-12-24
 
-Admin sign-in after the 24 Dec 2026 lockout: login-code failures are explained instead of hidden, "Send the code again" repeats the same code, a Brevo blip is retried once, every send is recorded, and the owner can issue a one-time recovery code. 2FA stays on, and Brevo remains the only email provider. **One additive migration, not yet applied** (`20261224000000_admin_login_resilience.sql`); until it is, the code falls back safely. No new environment variable.
+Admin sign-in after the 24 Dec 2026 lockout: login-code failures are explained instead of hidden, "Send the code again" repeats the same code, a Brevo blip is retried once, every send is recorded, and the owner can issue a one-time recovery code. 2FA stays on, and Brevo remains the only email provider. **One additive migration** (`20261224000000_admin_login_resilience.sql`), **applied to the live database on 2026-12-24 at 10:52 IST**; without it, the code falls back safely. No new environment variable.
 
 **Incident.** Brevo's "Multiple Service Impacted" incident began at 03:16 UTC (08:46 IST) and affected transactional delivery, SMTP relay and the public API. Render logs show all three sends refused:
 
@@ -38,7 +38,7 @@ DNS authentication was intact, and the sender is the verified `Dipak Chatterjee 
 ### Added
 
 - **`admin_login_events`** (`lib/admin-login-events.ts`, `emails/settings/SignInActivity.tsx`, `emails/settings/page.tsx`): sent (with Brevo's message id), not sent (with the reason), right or wrong codes, and recovery codes issued, used or refused. It holds no code, no hash and no full address, and is kept 180 days. Shown in Emails > Settings > Sign-in codes (2FA); `[otp]` log lines on Render, successes included.
-- **Migration** `supabase/migrations/20261224000000_admin_login_resilience.sql` (additive, re-runnable, one transaction, 5 s lock timeout): three `admin_otp_codes` columns, two tables (RLS on, client access revoked), the audit trigger. `types/database.types.ts` updated. **Not applied.**
+- **Migration** `supabase/migrations/20261224000000_admin_login_resilience.sql` (additive, re-runnable, one transaction, 5 s lock timeout): three `admin_otp_codes` columns, two tables (RLS on, client access revoked), the audit trigger. `types/database.types.ts` updated. **Applied** to the live project on 2026-12-24 at 10:52 IST (one transaction, linked CLI) and verified: the three columns are present, both tables have RLS on with no client grants, and the audit trigger is enabled. Not recorded in `supabase_migrations` (existing history drift).
 - **Tests** (`tests/unit/otp-brevo.test.ts`, `tests/unit/login-recovery.test.ts`): the incident sequence, same-code resend, classification, secrets kept out of the logs and the audit trail, recovery codes, encryption, and behaviour before the migration. 317/317 pass; `tsc`, ESLint and `next build` clean. `docs/email-system.md`: "If login codes don't arrive".
 
 ### Security
