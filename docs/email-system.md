@@ -1,6 +1,6 @@
 # Email system: setup and operations
 
-How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, 2026-12-21 for Brevo, 2026-12-21 again when Brevo became the only email provider, and 2026-12-22 after the first live send (Brevo's IP blocking). Secrets are never written here, only their names.
+How the site's email works, what has to be configured before it does, and how to test and troubleshoot it. Written 2026-10-17 alongside the code; updated 2026-10-18 for the six Emails sections and all-administrator access, 2026-12-21 for Brevo, 2026-12-21 again when Brevo became the only email provider, 2026-12-22 after the first live send (Brevo's IP blocking), and 2026-12-24 after the login-code lockout (see "If login codes don't arrive"). Secrets are never written here, only their names.
 
 ## Email provider: Brevo (the only one)
 
@@ -10,7 +10,7 @@ Every email the site sends and receives goes through **Brevo**. There is no seco
 |---|---|
 | Citizen receipt, office notification, reminders | Through the outbox |
 | New Message, Reply, test email | Through the outbox |
-| Admin login code (2FA) | Sent directly (never queued: a code is valid for 5 minutes) |
+| Admin login code (2FA) | Sent directly (never queued: a code is valid for 10 minutes) |
 | Delivery reports | Brevo's transactional webhook at `/api/webhooks/brevo` |
 | Received mail (Inbox) | Brevo's inbound parsing at `/api/webhooks/brevo/inbound`, once `BREVO_INBOUND_ENABLED=true` and the receiving subdomain's MX records exist (see "Receiving through Brevo"). **Off until then.** |
 
@@ -21,7 +21,30 @@ Every email the site sends and receives goes through **Brevo**. There is no seco
 
 The result: a receipt is never sent twice because of a timeout; at worst it waits for a person to decide.
 
-**Admin login code.** If Brevo refuses it or can't be reached, login fails closed ("Could not send the login code by email"); the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. While 2FA is on, login needs Brevo, so unsetting `BREVO_API_KEY` in production also stops administrators from signing in. 2FA is the owner's manual switch (`lib/feature-flags.ts`): on only with `ENABLE_ADMIN_2FA=true` on Render, applied with Save and deploy; unset, the password alone signs in. Each code goes to the person signing in, their own profile email, else the address they sign in with (`lib/otp-login.ts`; until v1.26.0 every code went to the owner). It is sent as "Dipak Chatterjee" from the `BREVO_FROM_EMAIL` address, even if that variable has no name part. **If Brevo can't deliver codes and nobody can sign in:** remove `ENABLE_ADMIN_2FA` on Render with Save and deploy, fix Brevo, then turn it back on. (`DISABLE_ADMIN_2FA`, from v1.25.1, is no longer read.)
+**Admin login code.** If Brevo refuses it or can't be reached, login fails closed; the second step is never skipped. In production the code is never written to the logs. Errors are logged with Brevo's error type only (e.g. "Brevo unauthorized"), the address masked and the code removed. While 2FA is on, login needs Brevo or a recovery code (below), so unsetting `BREVO_API_KEY` in production also stops codes being sent. 2FA is the owner's manual switch (`lib/feature-flags.ts`): on only with `ENABLE_ADMIN_2FA=true` on Render, applied with Save and deploy; unset, the password alone signs in. Each code goes to the person signing in, their own profile email, else the address they sign in with (`lib/otp-login.ts`; until v1.26.0 every code went to the owner). It is sent as "Dipak Chatterjee" from the `BREVO_FROM_EMAIL` address (`Dipak Chatterjee <mail@janatardipak.com>`, a verified Brevo sender), even if that variable has no name part. (`DISABLE_ADMIN_2FA`, from v1.25.1, is no longer read.)
+
+Since v1.31.0 (after the 24 Dec 2026 lockout):
+- A code is valid for **10 minutes** (the most NIST SP 800-63B allows for an emailed code), and the email says the time it expires.
+- **One valid code at a time, re-sent rather than replaced.** "Send the code again" (30 seconds apart) repeats the same code while it has at least 3 minutes left, so whichever email arrives first works and a late email is never "incorrect". With less time left, a new code replaces it. The live code is kept encrypted (AES-256-GCM, key derived from `APP_ENCRYPTION_KEY`) only so it can be re-sent; only its hash is checked.
+- **A blip is tried once more** within the same sign-in (no answer within 8 seconds, a 5xx, an answer from Brevo's edge rather than its API, a rate limit). A definite refusal from Brevo's API (key, IP, credits, sender) is not.
+- **A code Brevo refused is deleted at once.** Before, it stayed and started the 30-second cooldown, so a quick second sign-in landed on "a code was sent" when none had been.
+- **The reason is shown.** Failures are returned, not thrown (Next.js hides a thrown error's message in production), and after the password step the admin always lands on the code page. It shows where the code went (masked) and until when, or why it couldn't be sent, in plain words. It also offers "Send the code again" and the recovery code.
+- **Every send is recorded** in `admin_login_events` (code accepted by Brevo, with its message id; not sent, with the reason; codes entered right or wrong; recovery codes issued, used or refused), shown in **Emails → Settings → Sign-in codes (2FA)**, and logged as `[otp] …` on Render.
+
+### If login codes don't arrive
+
+1. **Read the code page.** If it says the code wasn't sent, it names the reason: Brevo not responding (check https://status.brevo.com and try again in a few minutes), this server's IP not authorised in Brevo, the key refused, the account (credits or activation), or the sender. If it says a code was sent, Brevo accepted it: wait a minute, check spam, and use "Send the code again" (it repeats the same code).
+2. **Evidence, without the code page:** Render logs (`[otp] email send failed: …` or `[otp] login code accepted by Brevo …`); Emails → Settings → Sign-in codes once you're in; Brevo → Transactional → Logs, searching by the admin's address or the recorded message id (accepted but not delivered shows there as deferred, bounced or blocked).
+3. **To sign in while codes can't be delivered, use a recovery code. Don't switch 2FA off.** From the repository folder on a computer with the Supabase CLI logged in and linked to the live project, the owner runs:
+
+   ```sh
+   npm run admin:recovery-code -- --email <the admin's sign-in address>
+   ```
+
+   It prints a one-time code, `XXXXX-XXXXX-XXXXX-XXXXX`, valid 30 minutes (`--minutes 5` to `1440`), in that terminal only. Without the CLI, add `--sql`: it prints SQL to run in the Supabase dashboard's SQL editor (it must return one row), then the code. Give it to the admin by phone or in person. On the sign-in page, the admin enters their password, then "Can't get the email? Use a recovery code".
+   - **What still protects the account:** the password. The code itself is 100 random bits. It is single use, works for one admin account, and expires. It can only be created with write access to the production database, through the owner's Supabase account, and is stored only as a SHA-256 hash. Nothing secret is in the repository.
+   - **Audit:** a database trigger records each code issued and used, in the same transaction, and wrong codes are recorded too. Five wrong codes in 15 minutes lock recovery for that account for a while. The admin is emailed a notice when one is used (best effort, since Brevo may be the problem). All of it shows in Emails → Settings → Sign-in codes.
+   - **Needs** migration `supabase/migrations/20261224000000_admin_login_resilience.sql`. Until it is applied, sign-in keeps every other fix above, but codes aren't re-sent as the same code, nothing is recorded, and the recovery form says recovery codes aren't switched on yet.
 
 **Messages from before the switch.** Queued messages that were never tried go out through Brevo. Messages the previous email provider already tried are not re-sent automatically, because it may have delivered them; they show as failed with that explanation. Messages it accepted keep their last status (delivery reports from it are no longer received), and the dashboard describes them as "Accepted by the previous email provider", never by its name.
 
@@ -343,7 +366,7 @@ Never use a real citizen's address for a test.
 
 ## Rollback
 
-- There is no fallback provider. Unsetting `BREVO_API_KEY` stops all sending, including login codes (with 2FA on, administrators then can't sign in).
+- There is no fallback provider. Unsetting `BREVO_API_KEY` stops all sending, including login codes (with 2FA on, administrators then need a recovery code; see "If login codes don't arrive").
 - Unset `CRON_SECRET` or `BREVO_WEBHOOK_TOKEN` → the matching routes return 404.
 - Unset `BREVO_INBOUND_ENABLED` → received mail is acknowledged and dropped.
 - Untick the toggles in Settings → nothing new is queued.

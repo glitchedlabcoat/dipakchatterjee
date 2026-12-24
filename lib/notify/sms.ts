@@ -69,7 +69,7 @@ async function sendViaTwilio(toPhone: string, message: string): Promise<SmsResul
 }
 
 export async function sendOtpSms(toPhone: string, code: string): Promise<SmsResult> {
-  const message = `Your Dipak Chatterjee admin login code is ${code}. It expires in 5 minutes. Do not share it.`;
+  const message = `Your Dipak Chatterjee admin login code is ${code}. It expires in 10 minutes. Do not share it.`;
   const provider = (process.env.SMS_PROVIDER || "").toLowerCase();
 
   if (provider === "twilio") return sendViaTwilio(toPhone, message);

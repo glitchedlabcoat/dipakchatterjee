@@ -41,7 +41,7 @@ export const OTP_SESSION_TTL_SECONDS = 15 * 60; // 15 minutes, per the inactivit
 export const PENDING_2FA_COOKIE = "admin_pending_2fa";
 // Matches OTP_TTL_MS in lib/otp.ts — no reason for the "you're mid-2FA"
 // window to outlive the code itself.
-export const PENDING_2FA_TTL_SECONDS = 5 * 60;
+export const PENDING_2FA_TTL_SECONDS = 10 * 60;
 
 type TokenPurpose = "otp_verified" | "otp_closing" | "pending_2fa";
 

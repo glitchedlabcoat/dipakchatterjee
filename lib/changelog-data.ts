@@ -48,6 +48,85 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.31.0",
+    date: "2026-12-24",
+    title: "Admin sign-in survives email trouble: clear reasons, same-code resend, recovery codes",
+    simple: {
+      summary: [
+        "On the morning of 24 December, an admin couldn't sign in because the emailed login code never came. Brevo, the email service, was having an outage, and it refused all three attempts to send the code. The sign-in page made this worse: it showed a meaningless error, then a page saying a code had been sent when none had.",
+        "Sign-in now says exactly what happened. After the password, you always land on the code page, which shows where the code went (partly hidden, e.g. ab•••@example.com) and until when, or, if it couldn't be sent, why in plain words: for example \"Brevo isn't responding right now\", with a link to Brevo's status page.",
+        "Codes last 10 minutes instead of 5. \"Send the code again\" now repeats the same code, so whichever email arrives first works and a late one is never \"incorrect\". A short hiccup at Brevo is retried once automatically.",
+        "If codes can't be delivered at all, the owner can create a one-time recovery code for an admin. The admin still needs their password, and two-step sign-in stays on. Each recovery code works once, for one account, and expires. Creating one needs the owner's own database access, and every code issued or used is recorded.",
+        "Emails > Settings has a new \"Sign-in codes (2FA)\" list: whether Brevo accepted each login code, why one wasn't sent, and every recovery code issued or used. The codes themselves are never stored or shown.",
+      ],
+      tutorial: [
+        "If a code doesn't arrive: read the message on the code page, wait a minute, check spam, then press \"Send the code again\". It repeats the same code.",
+        "If codes can't get through (the page says Brevo isn't responding or is refusing): the owner runs `npm run admin:recovery-code -- --email <admin's address>` from the site's folder, on a computer with the Supabase command-line tool signed in. It prints a code like XXXXX-XXXXX-XXXXX-XXXXX, shown once. Give it to the admin by phone or in person. They enter their password, then choose \"Can't get the email? Use a recovery code\".",
+        "The database update for recovery codes, the sign-in list and same-code resend (20261224000000_admin_login_resilience.sql) is NOT applied yet. Until it is, sign-in keeps every other fix, but recovery codes aren't available and the list stays empty.",
+        "Don't switch two-step sign-in off to get in: use a recovery code.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "Upstream: Brevo's incident \"Multiple Service Impacted\" (status.brevo.com, from 2026-12-24 03:16 UTC = 08:46 IST; transactional delivery, SMTP relay and the public API affected). Render logs show the site tried three times and Brevo accepted none. At 09:58:01 IST it didn't answer in 10 s; at 09:58:48 it returned HTTP 503; at 09:59:34 it returned a bare HTTP 403 from its edge. Domain authentication was intact (brevo-code TXT, DKIM brevo1/brevo2, DMARC p=none), and the sender is the verified `Dipak Chatterjee <mail@janatardipak.com>`. The app made it a lockout. requestLoginOtp threw, and Next.js replaces a thrown message in production, so the admin saw a generic error. The unsent code row stayed and counted toward the 30-second cooldown, so the second sign-in got \"cooldown\": a pending-2FA cookie and \"A 6-digit code was sent\", with nothing sent. A new code silently invalidated any delayed earlier one. No send outcome was recorded anywhere. The only documented way in was switching 2FA off.",
+      changes: [
+        {
+          type: "fixed",
+          text: "Expected failures are returned, never thrown, so production can't hide them. After the password step, the admin always lands on /admin/verify-otp, which shows the server's record: masked recipient, sent at, valid until, or the reason in plain words (lib/login-code-failure.ts classifies Brevo's answer: unavailable, IP not authorised, key refused, account, sender, rate limit, not configured). A sessionStorage hand-over carries the message when the audit table isn't there yet.",
+          files: [
+            "app/admin/login/actions.ts",
+            "app/admin/login/LoginForm.tsx",
+            "app/admin/verify-otp/page.tsx",
+            "app/admin/verify-otp/VerifyOtpForm.tsx",
+            "lib/login-code-failure.ts",
+            "lib/login-code-notice.ts",
+          ],
+        },
+        {
+          type: "fixed",
+          text: "A code Brevo definitely refused is deleted at once, so a quick second try sends again instead of reporting a cooldown for an email that never existed. A timeout keeps the code, because Brevo may still deliver it.",
+          files: ["lib/otp-login.ts"],
+        },
+        {
+          type: "changed",
+          text: "One valid code, re-sent rather than replaced. While a code has at least 3 of its 10 minutes left, \"Send the code again\" repeats the same code with the same expiry. It is kept AES-256-GCM-encrypted under a key derived from APP_ENCRYPTION_KEY and bound to the account; only its HMAC is checked. Expiry is 10 minutes (the NIST SP 800-63B maximum, up from 5), and the email states the time. The pending-2FA cookie also lasts 10 minutes.",
+          files: ["lib/otp.ts", "lib/otp-login.ts", "lib/otp-session.ts", "lib/email/otp-template.ts", "lib/notify/sms.ts"],
+        },
+        {
+          type: "changed",
+          text: "Login-code sends get two attempts of 8 seconds each, with a 1.5-second pause, for a Brevo blip: a timeout, a 5xx, an edge answer without Brevo's JSON, or a 429. Repeating is harmless because the email carries the same code. Definite API refusals (401, 402, JSON 403, sender) are not retried. sendBrevoEmail takes a per-call timeout; the outbox's 10 s and its duplicate-safety rules are unchanged.",
+          files: ["lib/notify/email.ts", "lib/email/brevo.ts", "lib/email/transport.ts"],
+        },
+        {
+          type: "added",
+          text: "Audit trail admin_login_events: code accepted (with Brevo's message id), not sent (with the reason), entered right or wrong, and recovery codes issued, used or refused. It holds no code, no hash and no full address, and is kept 180 days. It's shown in Emails > Settings > Sign-in codes (2FA), and logged on Render as [otp] lines, including successes.",
+          files: ["lib/admin-login-events.ts", "app/admin/(protected)/emails/settings/SignInActivity.tsx", "app/admin/(protected)/emails/settings/page.tsx"],
+        },
+        {
+          type: "security",
+          text: "Owner-issued recovery codes (admin_recovery_codes): 20 Crockford base32 characters (100 bits), stored as SHA-256 only. Each is single use, claimed by compare-and-set, works for one admin, and expires after 30 minutes by default (5 to 1440). Issued by scripts/issue-admin-recovery-code.ts through the owner's linked Supabase CLI, or as SQL for the dashboard; the code is printed only in the owner's terminal. A trigger records each issue and use in the same transaction. Five wrong codes in 15 minutes lock recovery for that account, and the account is emailed a notice on use. The password is still required, 2FA stays on, and nothing secret is in the repository.",
+          files: [
+            "lib/admin-recovery-code.ts",
+            "scripts/issue-admin-recovery-code.ts",
+            "package.json",
+            "lib/otp-login.ts",
+            "lib/notify/email.ts",
+          ],
+        },
+        {
+          type: "added",
+          text: "Migration 20261224000000_admin_login_resilience.sql (additive, re-runnable, one transaction): admin_otp_codes gains code_ciphertext, last_sent_at and send_count; it creates admin_login_events and admin_recovery_codes (RLS on, no client access) and the audit trigger. NOT applied yet. Until it is, the code falls back to the original columns: sign-in works with every other fix, recovery reports \"not switched on yet\", and nothing is recorded.",
+          files: ["supabase/migrations/20261224000000_admin_login_resilience.sql", "types/database.types.ts"],
+        },
+        {
+          type: "added",
+          text: "Tests reproducing the 24 Dec sequence: a 503, then a bare 403 and a timeout, each retried once; the refused code deleted, with no phantom cooldown; a timeout's code kept and re-sent. Also covered: same-code resend and its 3-minute cut-off, classification and messages, nothing sensitive in the logs or the audit trail, recovery codes (single use, per account, expiry, lock-out, normalising, SQL that can't be bent by its input), encryption tamper checks, and behaviour before the migration. Full suite 317/317; tsc, ESLint and next build clean. docs/email-system.md has a new section, \"If login codes don't arrive\".",
+          files: ["tests/unit/otp-brevo.test.ts", "tests/unit/login-recovery.test.ts", "tests/unit/reports.test.ts", "docs/email-system.md"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.30.0",
     date: "2026-12-23",
     title: "The site's DC icon as the email logo, with on/off and position controls",

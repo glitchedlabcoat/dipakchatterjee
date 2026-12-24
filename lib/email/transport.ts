@@ -47,11 +47,11 @@ export type SendResult =
 export type FetchLike = typeof fetch;
 
 /** Sends one email. Brevo documents no idempotency key, so each accepted call is one email. */
-export type Sender = (email: OutgoingEmail) => Promise<SendResult>;
+export type Sender = (email: OutgoingEmail, options?: { timeoutMs?: number }) => Promise<SendResult>;
 
 export function getSender(): Sender | null {
   const key = getBrevoApiKey();
-  return key ? (email) => sendBrevoEmail(key, email) : null;
+  return key ? (email, options) => sendBrevoEmail(key, email, undefined, options?.timeoutMs) : null;
 }
 
 /**

@@ -88,7 +88,7 @@ async function readError(res: Response): Promise<{ code: string; message: string
   }
 }
 
-function networkFailure(err: unknown): Failure {
+function networkFailure(err: unknown, timeoutMs: number): Failure {
   const name = err instanceof Error ? err.name : "";
   if (name === "TimeoutError" || name === "AbortError") {
     return {
@@ -97,7 +97,7 @@ function networkFailure(err: unknown): Failure {
       outcomeUnknown: true,
       status: null,
       code: "timeout",
-      message: "Brevo did not answer within 10 seconds.",
+      message: `Brevo did not answer within ${Math.round(timeoutMs / 1000)} seconds.`,
     };
   }
   const cause = err instanceof Error ? (err.cause as { code?: unknown } | undefined) : undefined;
@@ -122,7 +122,15 @@ function networkFailure(err: unknown): Failure {
   };
 }
 
-export async function sendBrevoEmail(apiKey: string, email: OutgoingEmail, fetchImpl: FetchLike = fetch): Promise<SendResult> {
+/**
+ * @param timeoutMs how long to wait for Brevo (10 s by default; the login code uses less, so it can try twice within one sign-in)
+ */
+export async function sendBrevoEmail(
+  apiKey: string,
+  email: OutgoingEmail,
+  fetchImpl: FetchLike = fetch,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
+): Promise<SendResult> {
   const sender = mailbox(email.from);
   if (!sender) {
     return { ok: false, retryable: false, outcomeUnknown: false, status: null, code: "invalid_sender", message: "The sender address is not valid." };
@@ -152,10 +160,10 @@ export async function sendBrevoEmail(apiKey: string, email: OutgoingEmail, fetch
         "User-Agent": USER_AGENT,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
-    return networkFailure(err);
+    return networkFailure(err, timeoutMs);
   }
 
   if (!res.ok) {

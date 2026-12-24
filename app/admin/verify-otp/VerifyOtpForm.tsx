@@ -4,20 +4,57 @@
 // admin_pending_2fa cookie (proxy.ts bounces anyone else back to
 // /admin/login before this page even renders) — see that file and
 // app/admin/login/actions.ts for the rest of the flow.
+//
+// It says where the code went and until when, or why it couldn't be sent
+// (from the server's record, never the code). "Send the code again"
+// repeats the same code while it's valid, so any email that arrives
+// works. If no email can be delivered, an owner-issued recovery code
+// completes the step instead (lib/admin-recovery-code.ts).
 
 "use client";
 
 import { useEffect, useState } from "react";
-import { ShieldCheck, Loader2 } from "lucide-react";
-import { requestLoginOtp, verifyLoginOtp } from "@/app/admin/login/actions";
+import { ShieldCheck, Loader2, CircleAlert, KeyRound } from "lucide-react";
+import { requestLoginOtp, verifyLoginOtp, verifyRecoveryCode } from "@/app/admin/login/actions";
+import type { LoginCodeView } from "@/lib/otp-login";
+import { LOGIN_CODE_NOTICE_KEY, readLoginCodeNotice } from "@/lib/login-code-notice";
 
 const NEW_CODE_COOLDOWN_SECONDS = 30;
 
-export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName: string; brandSubtitle: string }) {
+function istTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) + " IST";
+}
+
+export default function VerifyOtpForm({
+  brandName,
+  brandSubtitle,
+  initialView,
+}: {
+  brandName: string;
+  brandSubtitle: string;
+  initialView: LoginCodeView;
+}) {
+  const [view, setView] = useState<LoginCodeView>(initialView);
   const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState("");
+  const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [newCodeCooldown, setNewCodeCooldown] = useState(0);
+  // The sign-in form's message, if the server had no record to show.
+  const [carried, setCarried] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const notice = readLoginCodeNotice(sessionStorage.getItem(LOGIN_CODE_NOTICE_KEY), Date.now());
+      sessionStorage.removeItem(LOGIN_CODE_NOTICE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from this tab's storage after hydration
+      if (notice && !initialView.problem) setCarried(notice);
+    } catch {
+      // Storage blocked: nothing to carry over.
+    }
+  }, [initialView.problem]);
 
   useEffect(() => {
     if (newCodeCooldown <= 0) return;
@@ -25,11 +62,18 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
     return () => clearInterval(timer);
   }, [newCodeCooldown]);
 
+  function goToDashboard() {
+    // Hard navigation so /admin/(protected)/layout.tsx's server-side
+    // session check reads the freshly-set cookie directly.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/admin");
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     setLoading(true);
-
     try {
       const result = await verifyLoginOtp(code);
       if (!result.ok) {
@@ -37,12 +81,28 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
         setLoading(false);
         return;
       }
-      // Hard navigation so /admin/(protected)/layout.tsx's server-side
-      // session check reads the freshly-set cookie directly.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/admin");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      goToDashboard();
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
+      setLoading(false);
+    }
+  }
+
+  async function handleRecovery(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setInfo(null);
+    setLoading(true);
+    try {
+      const result = await verifyRecoveryCode(recovery);
+      if (!result.ok) {
+        setError(result.message);
+        setLoading(false);
+        return;
+      }
+      goToDashboard();
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
       setLoading(false);
     }
   }
@@ -50,26 +110,42 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
   async function handleNewCode() {
     if (newCodeCooldown > 0) return;
     setError(null);
+    setInfo(null);
     setLoading(true);
     try {
       const result = await requestLoginOtp();
       if (result.step === "verified") {
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- same reason as handleSubmit above
-        window.location.assign("/admin");
+        goToDashboard();
         return;
       }
-      if (result.step === "cooldown") {
-        setNewCodeCooldown(result.retryAfterSeconds);
-        setError(`Please wait ${result.retryAfterSeconds}s before requesting another code.`);
+      if (result.step === "error") {
+        setError(result.message);
+        return;
+      }
+      setView(result.view);
+      if (result.outcome === "cooldown") {
+        setNewCodeCooldown(result.retryAfterSeconds ?? NEW_CODE_COOLDOWN_SECONDS);
+        setInfo(result.message);
         return;
       }
       setNewCodeCooldown(NEW_CODE_COOLDOWN_SECONDS);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send a new code.");
+      // The problem box shows why (from the server's record, else this answer).
+      setCarried(result.outcome === "failed" && !result.view.problem ? result.message : null);
+      if (result.outcome === "failed") return;
+      setInfo(
+        result.outcome === "resent"
+          ? "The same code was sent again. Use the code from any email you get for this sign-in."
+          : "A new code was sent."
+      );
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
   }
+
+  const where = view.recipient ?? "your email address";
+  const problemMessage = view.problem?.message ?? carried;
 
   return (
     <div className="min-h-screen bg-paper-100 flex items-center justify-center px-5">
@@ -79,59 +155,139 @@ export default function VerifyOtpForm({ brandName, brandSubtitle }: { brandName:
           <p className="text-sm text-ink-400 mt-1">{brandSubtitle}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-white border border-line rounded-xl p-6 space-y-5">
-          <div className="flex items-center gap-2 text-navy-900">
-            <ShieldCheck className="w-5 h-5 text-saffron-600 shrink-0" />
-            <p className="text-sm font-semibold">Enter your verification code</p>
+        {problemMessage && (
+          <div className="mb-4 rounded-md border border-rust/40 bg-white px-4 py-3 text-sm text-navy-900 flex gap-2" role="alert">
+            <CircleAlert className="w-4 h-4 text-rust mt-0.5 shrink-0" aria-hidden="true" />
+            <p>{problemMessage}</p>
           </div>
-          <p className="text-xs text-ink-400 -mt-3">A 6-digit code was sent to the admin&apos;s email.</p>
+        )}
 
-          <div>
-            <label htmlFor="otp" className="sr-only">
-              6-digit code
-            </label>
-            <input
-              id="otp"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="000000"
-              className="w-full rounded-md border border-line bg-white px-4 py-3 text-center text-2xl tracking-[0.5em] text-ink focus:border-saffron focus:outline-none"
-            />
-          </div>
-
-          {error && (
-            <p className="text-sm text-rust" role="alert">
-              {error}
+        {!useRecovery ? (
+          <form onSubmit={handleSubmit} className="bg-white border border-line rounded-xl p-6 space-y-5">
+            <div className="flex items-center gap-2 text-navy-900">
+              <ShieldCheck className="w-5 h-5 text-saffron-600 shrink-0" />
+              <p className="text-sm font-semibold">Enter your verification code</p>
+            </div>
+            <p className="text-xs text-ink-400 -mt-3">
+              {view.code ? (
+                <>
+                  A 6-digit code was sent to {where}
+                  {view.code.sentAt ? ` at ${istTime(view.code.sentAt)}` : ""}. It works until {istTime(view.code.expiresAt)}.
+                  {view.code.emails > 1 ? " Every email for this sign-in carries the same code." : ""} Check your spam folder too.
+                </>
+              ) : problemMessage ? (
+                <>No code is waiting for {where}. Send the code again, or use a recovery code.</>
+              ) : (
+                <>A 6-digit code goes to {where}. Check your spam folder too.</>
+              )}
             </p>
-          )}
 
-          <button
-            type="submit"
-            disabled={loading || code.length !== 6}
-            className="w-full bg-saffron hover:bg-saffron-600 disabled:opacity-60 text-white font-semibold py-3 rounded-md transition-colors flex items-center justify-center gap-2"
-          >
-            {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {loading ? "Verifying…" : "Verify & Sign In"}
-          </button>
+            <div>
+              <label htmlFor="otp" className="sr-only">
+                6-digit code
+              </label>
+              <input
+                id="otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                autoFocus
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="000000"
+                className="w-full rounded-md border border-line bg-white px-4 py-3 text-center text-2xl tracking-[0.5em] text-ink focus:border-saffron focus:outline-none"
+              />
+            </div>
 
+            {error && (
+              <p className="text-sm text-rust" role="alert">
+                {error}
+              </p>
+            )}
+            {info && (
+              <p className="text-sm text-forest" role="status">
+                {info}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || code.length !== 6}
+              className="w-full bg-saffron hover:bg-saffron-600 disabled:opacity-60 text-white font-semibold py-3 rounded-md transition-colors flex items-center justify-center gap-2"
+            >
+              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+              {loading ? "Please wait…" : "Verify & Sign In"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNewCode}
+              disabled={loading || newCodeCooldown > 0}
+              className="w-full text-xs font-semibold text-ink-400 hover:text-navy-900 disabled:opacity-60 disabled:hover:text-ink-400"
+            >
+              {newCodeCooldown > 0 ? `Send the code again in ${newCodeCooldown}s` : "Send the code again"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleRecovery} className="bg-white border border-line rounded-xl p-6 space-y-5">
+            <div className="flex items-center gap-2 text-navy-900">
+              <KeyRound className="w-5 h-5 text-saffron-600 shrink-0" />
+              <p className="text-sm font-semibold">Use a recovery code</p>
+            </div>
+            <p className="text-xs text-ink-400 -mt-3">
+              For when the login-code email can&apos;t reach you. The site owner creates a one-time code for your account (it
+              works once, for your account only, and expires). Its use is recorded and you&apos;ll be emailed a notice.
+            </p>
+            <div>
+              <label htmlFor="recovery" className="sr-only">
+                Recovery code
+              </label>
+              <input
+                id="recovery"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                required
+                autoFocus
+                maxLength={40}
+                value={recovery}
+                onChange={(e) => setRecovery(e.target.value)}
+                placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+                className="w-full rounded-md border border-line bg-white px-4 py-3 text-center text-base tracking-wider font-mono text-ink focus:border-saffron focus:outline-none"
+              />
+            </div>
+            {error && (
+              <p className="text-sm text-rust" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={loading || recovery.trim().length < 20}
+              className="w-full bg-saffron hover:bg-saffron-600 disabled:opacity-60 text-white font-semibold py-3 rounded-md transition-colors flex items-center justify-center gap-2"
+            >
+              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+              {loading ? "Checking…" : "Sign in with the recovery code"}
+            </button>
+          </form>
+        )}
+
+        <p className="mt-4 text-center text-xs text-ink-400 space-x-3">
           <button
             type="button"
-            onClick={handleNewCode}
-            disabled={loading || newCodeCooldown > 0}
-            className="w-full text-xs font-semibold text-ink-400 hover:text-navy-900 disabled:opacity-60 disabled:hover:text-ink-400"
+            onClick={() => {
+              setUseRecovery((v) => !v);
+              setError(null);
+              setInfo(null);
+            }}
+            className="hover:text-navy-900 underline"
           >
-            {newCodeCooldown > 0 ? `Send a new code in ${newCodeCooldown}s` : "Send a new code"}
+            {useRecovery ? "Enter the emailed code instead" : "Can't get the email? Use a recovery code"}
           </button>
-        </form>
-
-        <p className="mt-4 text-center text-xs text-ink-400">
           <a href="/admin/login" className="hover:text-navy-900 underline">
             Back to sign in
           </a>

@@ -22,6 +22,7 @@ import { KIND_LABELS, MigrationNotice, Notice, StatusBadge, formatWhen, isMissin
 import EmailSettingsForm from "./EmailSettingsForm";
 import TestEmailButton from "./TestEmailButton";
 import RetryButton from "./RetryButton";
+import SignInActivity from "./SignInActivity";
 
 export const metadata: Metadata = {
   title: "Email settings - Emails | Dipak Chatterjee",
@@ -142,6 +143,8 @@ export default async function EmailSettingsPage({ searchParams }: { searchParams
           </div>
         )}
       </div>
+
+      <SignInActivity />
 
       {settings.remindersEnabled && !schedulerHealthy && !missing && (
         <Notice tone="warn" title="Reminders are on, but the scheduler isn't running">

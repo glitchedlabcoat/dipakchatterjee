@@ -16,6 +16,7 @@ import { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { Loader2 } from "lucide-react";
 import { requestLoginOtp } from "./actions";
+import { LOGIN_CODE_NOTICE_KEY } from "@/lib/login-code-notice";
 
 export default function LoginForm({
   brandName,
@@ -33,12 +34,23 @@ export default function LoginForm({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    setSlow(false);
+    // Brevo can take a while when it's struggling (the code is tried twice).
+    const slowTimer = setTimeout(() => setSlow(true), 6000);
+    try {
+      await signIn();
+    } finally {
+      clearTimeout(slowTimer);
+    }
+  }
 
+  async function signIn() {
     const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
 
     if (signInError) {
@@ -58,10 +70,28 @@ export default function LoginForm({
         window.location.assign("/admin");
         return;
       }
+      if (result.step === "error") {
+        setError(result.message);
+        setLoading(false);
+        return;
+      }
+      // Sent, or not: /admin/verify-otp shows which, with "Send the code
+      // again" and the recovery code (see actions.ts). The message also
+      // travels in this tab's sessionStorage, for when the server has no
+      // record of it to show (its database update not applied yet).
+      if (result.outcome === "failed" && result.message) {
+        try {
+          sessionStorage.setItem(LOGIN_CODE_NOTICE_KEY, JSON.stringify({ message: result.message, at: Date.now() }));
+        } catch {
+          // Storage blocked: the page still shows the server's record.
+        }
+      }
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- same reason as above
       window.location.assign("/admin/verify-otp");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send a login code.");
+    } catch {
+      // Only a network failure or a server crash lands here: the action
+      // returns every expected failure.
+      setError("Could not reach the server to send your login code. Check your connection and try again.");
       setLoading(false);
     }
   }
@@ -125,6 +155,11 @@ export default function LoginForm({
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             {loading ? "Signing in…" : "Sign In"}
           </button>
+          {loading && slow && (
+            <p className="text-xs text-ink-400 text-center" role="status">
+              Still sending your login code; the email service is slow. Please wait…
+            </p>
+          )}
         </form>
       </div>
     </div>

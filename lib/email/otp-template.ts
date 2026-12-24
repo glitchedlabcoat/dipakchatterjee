@@ -4,8 +4,9 @@
 // from there so the Appearance page's preview can render it in the
 // browser. Pure: no environment, no I/O.
 //
-// Its body is unchanged: the code, the 5-minute expiry, the warning never
-// to share it. The header and footer come from lib/email/templates.ts, so
+// Its body: the code, when it expires (10 minutes after it was first
+// sent; a re-sent email repeats the same code and the same expiry time),
+// the warning never to share it. The header and footer come from lib/email/templates.ts, so
 // the logo, colours, shared footer line and website link set at
 // Admin > Emails > Appearance apply here too. Its name stays "Dipak
 // Chatterjee" whatever the sender name is, as before.
@@ -19,8 +20,14 @@ import { escapeHtml, headerCellHtml, resolveLook, sharedFooterHtml, withTextFoot
 export const OTP_BRAND_NAME = "Dipak Chatterjee";
 const CODE_BG = "#f3f4f6";
 
-export function buildOtpEmailHtml(code: string, timestamp: string, options: EmailLook = {}): string {
+/** The look, plus when this code expires (e.g. "10:09 AM IST"); without it the email says "in 10 minutes". */
+export type OtpEmailOptions = EmailLook & { expiresLabel?: string };
+
+export function buildOtpEmailHtml(code: string, timestamp: string, options: OtpEmailOptions = {}): string {
   const look = resolveLook(options);
+  const expiry = options.expiresLabel
+    ? `expires at <strong>${escapeHtml(options.expiresLabel)}</strong>`
+    : "<strong>expires in 10 minutes</strong>";
   const shared = sharedFooterHtml(look);
   const digits = escapeHtml(code);
   return `<!doctype html>
@@ -56,7 +63,7 @@ export function buildOtpEmailHtml(code: string, timestamp: string, options: Emai
                 </table>
 
                 <p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7280;">
-                  This code <strong>expires in 5 minutes</strong> and can only be used once. Never
+                  This code ${expiry} and can only be used once. Never
                   share it with anyone — no one from ${OTP_BRAND_NAME}&rsquo;s office will ever ask you for it.
                   If you didn&rsquo;t request this code, you can safely ignore this email.
                 </p>
@@ -78,7 +85,8 @@ export function buildOtpEmailHtml(code: string, timestamp: string, options: Emai
 </html>`;
 }
 
-export function buildOtpEmailText(code: string, timestamp: string, options: EmailLook = {}): string {
+export function buildOtpEmailText(code: string, timestamp: string, options: OtpEmailOptions = {}): string {
+  const expiry = options.expiresLabel ? `expires at ${options.expiresLabel}` : "expires in 10 minutes";
   return withTextFooter(
     [
       `${OTP_BRAND_NAME} | Admin Portal`,
@@ -87,7 +95,7 @@ export function buildOtpEmailText(code: string, timestamp: string, options: Emai
       "",
       `Your verification code: ${code}`,
       "",
-      "This code expires in 5 minutes and can only be used once. Never share it with",
+      `This code ${expiry} and can only be used once. Never share it with`,
       "anyone. If you didn't request this code, you can safely ignore this email.",
       "",
       "---",

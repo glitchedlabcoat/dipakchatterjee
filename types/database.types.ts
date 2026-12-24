@@ -14,37 +14,123 @@ export type Database = {
   }
   public: {
     Tables: {
+      // code_ciphertext, last_sent_at, send_count: migration
+      // 20261224000000_admin_login_resilience.sql (v1.31.0).
       admin_otp_codes: {
         Row: {
           attempts: number
+          code_ciphertext: string | null
           code_hash: string
           consumed_at: string | null
           created_at: string
           expires_at: string
           id: string
+          last_sent_at: string | null
+          send_count: number
           user_id: string
         }
         Insert: {
           attempts?: number
+          code_ciphertext?: string | null
           code_hash: string
           consumed_at?: string | null
           created_at?: string
           expires_at: string
           id?: string
+          last_sent_at?: string | null
+          send_count?: number
           user_id: string
         }
         Update: {
           attempts?: number
+          code_ciphertext?: string | null
           code_hash?: string
           consumed_at?: string | null
           created_at?: string
           expires_at?: string
           id?: string
+          last_sent_at?: string | null
+          send_count?: number
           user_id?: string
         }
         Relationships: [
           {
             foreignKeyName: "admin_otp_codes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      // Migration 20261224000000_admin_login_resilience.sql (v1.31.0).
+      admin_login_events: {
+        Row: {
+          created_at: string
+          detail: string | null
+          event: string
+          id: number
+          provider_message_id: string | null
+          recipient_masked: string | null
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          detail?: string | null
+          event: string
+          id?: never
+          provider_message_id?: string | null
+          recipient_masked?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          detail?: string | null
+          event?: string
+          id?: never
+          provider_message_id?: string | null
+          recipient_masked?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_login_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      // Migration 20261224000000_admin_login_resilience.sql (v1.31.0).
+      admin_recovery_codes: {
+        Row: {
+          code_hash: string
+          created_at: string
+          expires_at: string
+          id: string
+          used_at: string | null
+          user_id: string
+        }
+        Insert: {
+          code_hash: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          used_at?: string | null
+          user_id: string
+        }
+        Update: {
+          code_hash?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          used_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_recovery_codes_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
