@@ -5,6 +5,53 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.33.0] - 2026-12-24
+
+Every email now fits a phone screen. The DC logo keeps its shape, and the header and spacing tighten on small screens. Desktop is unchanged. No migration, no environment variable and no DNS change. Brevo delivery, the sender, authentication and webhooks are unchanged.
+
+**Why the logo looked squeezed on phones.** Reproduced in headless Chromium:
+- The card was a fixed `width="560"` (480 for the login code). Gmail's Android app fits that card to the screen.
+- The header's logo cell had no width of its own, and the `<img>` had a fixed CSS `height:48px` with `max-width:100%`.
+- When the name wrapped, the table gave the logo cell less than 48 px: 39.5 × 48 at 384 px wide in the login code, and 21 × 48 in the receipt at 320 px.
+
+**Why the picture beside the sender is a letter.** That avatar is chosen by the reader's email app, never by the email's HTML. `mail@janatardipak.com` has none of the sources Gmail uses:
+- no BIMI logo (DMARC `p=none`, no record, no certificate);
+- no Google Account (no Workspace, and no MX at the root, so the address can't receive a sign-up code);
+- no contact photo.
+
+### Fixed
+
+- **Shared email page** `emailDocument()` (`lib/email/templates.ts`), used by every email, now including the login code (`lib/email/otp-template.ts`):
+  - **The card:** fluid, `width:100%` with `max-width` 560 px (480 px for the login code). Outlook for Windows keeps the fixed width through an `[if mso]` table.
+  - **The logo cell:** a fixed width for logos up to 96 px wide (the DC icon at 32/48/64 px).
+  - **The image:** `width:…px;max-width:100%;height:auto` plus the width and height attributes, so it only ever shrinks evenly.
+  - **A wider uploaded logo:** no fixed cell; it may shrink evenly beside the name.
+  - **The "|":** joined to the label by a no-break space.
+- **Measured** with all seven emails × five Appearance settings at 320–1280 px: no distorted logo and no overflow (before: 148 of 210 measurements failed).
+- **Desktop screenshots** at 800 and 1280 px are pixel-identical for the default DC icon, apart from sub-pixel anti-aliasing on two letters of some labels. A wide uploaded logo was squeezed on desktop too, and now keeps its shape.
+
+### Added
+
+- **Phone styles**, as an optional extra: one `<style>` in `<head>`, `@media only screen and (max-width:480px)`, one class per rule.
+  - **What they change:** tighter padding, the label on its own line without "|", a wide uploaded logo above the name, and tighter reminder-table cells.
+  - **Apps that strip them** still get the fluid card and an undistorted logo. There, the reminder's table can be about 60 px wider than the card below 380 px.
+  - **Admin preview:** the Appearance preview's phone width (380 px) shows the phone layout. Checked under the live dashboard CSP, with no violations.
+- **Avatar picture** `public/email-assets/dc-avatar-512.png`, written by `scripts/export-email-logo.tsx`:
+  - the same DC mark on the header navy, 512 × 512, circle-safe;
+  - for the owner to set as a Google Contacts photo for the sender;
+  - no email uses it.
+- **Explanations:** Emails > Appearance explains the email's logo versus the inbox picture and notes the phone layout. `docs/email-system.md` gains "The picture beside the sender". DNS was read only.
+- **Tests** (`tests/unit/email-logo.test.ts`, `email-appearance`, `reports`):
+  - the fluid card and Outlook width;
+  - the fixed logo cell;
+  - the image can't be squeezed;
+  - "|" joined to the label;
+  - the classes;
+  - a wide uploaded logo;
+  - the phone styles only inside the query;
+  - one `<style>` in `<head>`;
+  - the avatar file, linked from no email.
+
 ## [v1.32.0] - 2026-12-24
 
 The email logo is now a plain, cacheable file at a new address, and the recovery-code notice uses the shared email design. The dashboard asks before signing out. The BIMI check is documented. No migration, no environment variable, and no DNS change. Brevo delivery, the sender, authentication and webhooks are unchanged.

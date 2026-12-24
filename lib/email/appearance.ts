@@ -65,6 +65,15 @@ export const FOOTER_TEXT_MAX = 300;
 export const SITE_LOGO_FILE = "email-assets/dc-logo-192.png";
 export const SITE_LOGO_PATH = `/${SITE_LOGO_FILE}`;
 export const SITE_LOGO_PIXELS = 192;
+/**
+ * The same mark on the header colour, square, for a picture inboxes show
+ * in a circle beside the sender: a contact photo the owner sets in their
+ * own address book. No email uses it, and no email can set that picture
+ * (docs/email-system.md, "The picture beside the sender"). Written by
+ * scripts/export-email-logo.tsx.
+ */
+export const SITE_AVATAR_FILE = "email-assets/dc-avatar-512.png";
+export const SITE_AVATAR_PIXELS = 512;
 /** The icon is the letters "DC", so that is its text alternative; the name is always shown beside it. */
 export const SITE_LOGO_ALT = "DC";
 

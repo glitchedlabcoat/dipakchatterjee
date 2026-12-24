@@ -305,6 +305,24 @@ In `/admin/emails/settings` (any dashboard administrator):
   5. Publish `default._bimi.janatardipak.com TXT "v=BIMI1; l=https://…/logo.svg; a=https://…/certificate.pem"` at Hostinger.
 - **Logo host:** the DC icon is loaded by the recipient's email app from the site itself, `https://janatardipak.com/email-assets/dc-logo-192.png`: a plain file with a Content-Length and a day of caching (`next.config.ts`), outside `proxy.ts`. Emails sent before v1.32.0 point at `/email-logo.png`, which still serves the same image. Email apps keep a copy of an image by its address, so a changed logo file needs a new name. An uploaded logo is loaded from the public media domain (`R2_PUBLIC_DOMAIN`). If that's still an `r2.dev` address, some email apps may block or flag the image; a custom media domain is more reliable.
 - **Images blocked:** some email apps hide pictures until the reader allows them (Outlook for new senders, Gmail when set to "Ask before displaying external images", Thunderbird). The logo's space stays, shows "DC", and the name is written beside it.
+- **Phones (since v1.33.0):** every email shares one page (`emailDocument()` in `lib/email/templates.ts`; the login code uses it too). In it:
+  - **The card:** fluid, `width:100%` with `max-width` 560 px (480 px for the login code), so a phone shows it at full width without the email app squeezing it. Outlook for Windows ignores max-width, so it gets a fixed-width table inside `[if mso]` comments, which other apps ignore.
+  - **The DC icon (and any logo up to 96 px wide):** sits in a cell of fixed width. The image has width and height attributes and `width:…px;max-width:100%;height:auto`, so it keeps its shape. Before v1.33.0, Gmail's Android app squeezed the cell, and the 48 px icon kept its height but lost width.
+  - **A wider uploaded logo:** may shrink evenly beside the name.
+  - **The header's "|":** stays with the label (a no-break space).
+  - **Phone styles:** an optional `<style>` block in `<head>`, `@media only screen and (max-width:480px)`, adds tighter padding, puts the label on its own line without the "|", stacks a wide logo above the name, and tightens the reminder's table. Gmail with a Google account, Apple Mail, Outlook's apps and Samsung Email read it. Apps that strip it (for example Gmail's app with a non-Google account) still get the fluid card and an undistorted logo. Without it, the reminder's three-column table can be up to about 60 px wider than the card on screens narrower than 380 px.
+  - **Desktop:** wider screens never match the query, so the desktop layout is unchanged.
+  - **Preview:** the Appearance preview's phone width (380 px) shows the phone layout.
+- **The picture beside the sender** (the round avatar in the inbox list and above an open message, such as Gmail's letter "D" or grey silhouette) is chosen by the reader's email app, never by the email's HTML. That is why the header logo can't fill it.
+  - **Gmail**, roughly in this order: a verified BIMI logo for the sending domain (below); a Google Account profile photo, which needs `mail@janatardipak.com` to be a Google Account, normally a Google Workspace mailbox; a photo the reader saved for that address in their own Google Contacts; otherwise a letter or a silhouette.
+  - **Apple Mail:** the reader's own contact photo, or a BIMI logo with a certificate Apple accepts.
+  - **Outlook:** the reader's contact photo or the sender's Microsoft account photo; Microsoft doesn't support BIMI.
+  - **Yahoo and AOL:** BIMI, for senders with enough volume and reputation.
+  - **Gravatar:** Gmail and Outlook don't use it.
+  - **Why the sender address has no photo:** `janatardipak.com` has no MX record, so `mail@janatardipak.com` can't receive mail. Signing up for any profile at that address (a Google Account, Gravatar) means first receiving a code there.
+  - **For the owner's own inbox** (login codes and recovery notices), the reliable step is a contact photo. In Google Contacts, add `mail@janatardipak.com` with the name Dipak Chatterjee and set its photo to `https://janatardipak.com/email-assets/dc-avatar-512.png`: the same DC mark on the navy header colour, square, letters inside a circle's safe area, written by `npm run email:logo`. It changes only what that Google account shows, on its devices.
+  - **For everyone else, BIMI is the only route:** the steps above, starting with checking every sender before any DMARC change.
+  - **No guarantee:** each provider decides whether and when to show any of these.
 
 ## Testing safely
 

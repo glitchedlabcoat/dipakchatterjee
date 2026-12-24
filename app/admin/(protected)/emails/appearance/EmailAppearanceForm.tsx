@@ -34,6 +34,7 @@ import {
   LIGHT_TEXT,
   LOGO_ALIGNS,
   LOGO_SIZES,
+  SITE_AVATAR_FILE,
   SITE_LOGO_ALT,
   cleanFooterText,
   emailPalette,
@@ -61,6 +62,8 @@ import { saveEmailAppearance } from "../actions";
 
 const LOGO_TYPE_EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
 
+/** The DC mark as a square avatar picture (scripts/export-email-logo.tsx), for the owner's own contacts. */
+const SITE_AVATAR_PATH = `/${SITE_AVATAR_FILE}`;
 const SIZE_LABELS: Record<LogoSize, string> = { small: "Small", medium: "Medium", large: "Large" };
 const ALIGN_LABELS: Record<LogoAlign, string> = { left: "Left, beside the name", center: "Centred, above the name" };
 
@@ -446,6 +449,24 @@ export default function EmailAppearanceForm({
             Some email apps hide pictures until you allow them (Outlook, or Gmail set to &ldquo;Ask before displaying
             external images&rdquo;). Until then the header keeps the logo&apos;s space with &ldquo;{SITE_LOGO_ALT}&rdquo;
             in it, and the name is still written beside it, so the email still says who it&apos;s from.
+          </p>
+          <p className="text-xs text-ink-400 mt-2">
+            On phones the header tightens and the label moves under the name; switch the preview to phone width to see
+            it.
+          </p>
+          <p className="text-xs text-ink-400 mt-2">
+            The round picture beside the sender&apos;s name in the inbox list (a letter or a silhouette today) isn&apos;t
+            part of the email, so it can&apos;t be set here: each reader&apos;s email app chooses it. To see the DC mark
+            there in your own Gmail, add the sender address to your Google Contacts and give it{" "}
+            <a
+              href={SITE_AVATAR_PATH}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-navy-900 hover:text-saffron"
+            >
+              this picture
+            </a>
+            .
           </p>
         </div>
 

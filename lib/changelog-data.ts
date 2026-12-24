@@ -48,6 +48,54 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "v1.33.0",
+    date: "2026-12-24",
+    title: "Emails fit phones: the DC logo keeps its shape, and the header and spacing tighten on small screens",
+    simple: {
+      summary: [
+        "On a phone (Gmail's Android app), the DC logo at the top of every email looked squeezed: as tall as it should be but too narrow. The email's white card was a fixed width that the email app had to cram onto the screen, and the logo's column got squeezed with it. The card now adapts to the screen, the logo's column can't be squeezed, and the logo always keeps its shape. This covers every email the site sends, including login codes and recovery notices.",
+        "On phones the header is also tidier: the name on one line and the label (for example \"Admin Portal\") on the next, without a stray \"|\" at the end of a line, with less empty space around the card and the text. On a computer the emails look exactly as before.",
+        "The small round picture beside the sender's name in the inbox (a letter \"D\" or a grey figure today) isn't part of the email, so the email can't change it. Each person's email app picks it. For your own Gmail, you can save the sender in Google Contacts with the DC picture; showing it to everyone needs the BIMI steps already in the email guide. Nothing in the domain's settings was changed.",
+      ],
+      tutorial: [
+        "To see the phone layout: Emails > Appearance, then switch the preview to phone width.",
+        "To see the DC picture beside the sender in your own Gmail: open Google Contacts, add mail@janatardipak.com with the name Dipak Chatterjee, and set its photo to the DC picture linked on Emails > Appearance (https://janatardipak.com/email-assets/dc-avatar-512.png). Only your Google account sees it.",
+      ],
+    },
+    advanced: {
+      rootCause:
+        "Email card and logo cell on narrow screens. Every email's card was <table width=\"560\" style=\"width:560px;max-width:100%\"> (480 for the login code). It doesn't shrink in a browser, which overflows instead (by up to 272 px at 320 px wide), but Gmail's Android app fits it to the screen. The header's logo cell had no width of its own, and the <img> had a fixed CSS height (height:48px) with max-width:100%. When the name and label wrap, the table's automatic layout gives the logo cell less than 48 px, so the image lost width but kept its height. Reproduced in headless Chromium by fitting the card to the viewport: the login code's DC mark rendered 39.5 x 48 px at 384 px wide (0.82 of its shape, as in the owner's Gmail screenshot) and 21 x 48 px (0.44) in the receipt at 320 px. The header text also wrapped with the \"|\" left at the end of the first line. The inbox avatar is outside the email: Gmail shows a BIMI logo, a Google Account photo or the reader's own contact photo, else a letter. mail@janatardipak.com has none of these: no BIMI (DMARC p=none, no record, no certificate), and no Google Account, since there's no Workspace and no MX at the root, so the address can't receive the sign-up code.",
+      changes: [
+        {
+          type: "fixed",
+          text: "Shared email page, emailDocument() in lib/email/templates.ts, now used by every email including the login code. The card is fluid, width:100% with max-width 560 px (480 px for the login code). Outlook for Windows, which ignores max-width, keeps the fixed width through a table in [if mso] comments. The logo cell has a fixed width for any logo up to 96 px wide (the DC icon at 32, 48 or 64 px). The <img> keeps its width and height attributes but its CSS is now width:…px;max-width:100%;height:auto, so it can only shrink evenly. A wider uploaded logo has no fixed cell and may shrink evenly beside the name. The header's \"|\" is joined to the label by a no-break space. Measured in headless Chromium with all seven emails, five Appearance settings and widths 320-1280 px: no distorted logo and no overflow (before: 148 of 210 measurements failed). Desktop screenshots (800 and 1280 px) are pixel-identical for the default DC icon, apart from sub-pixel anti-aliasing on two letters of some labels.",
+          files: ["lib/email/templates.ts", "lib/email/otp-template.ts"],
+        },
+        {
+          type: "added",
+          text: "Phone styles as an optional extra: one <style> block in <head>, @media only screen and (max-width:480px), one class per rule with !important. It gives tighter padding (outer 16/8 px, header 18/20 px, body 24/20 px), the label on its own line without the \"|\", a wide uploaded logo stacked above the name, and the reminder table's cells tightened. Gmail with a Google account, Apple Mail, Outlook's apps and Samsung Email read it. Apps that strip it still get the fluid card and an undistorted logo. In those, the reminder's three-column table can be up to about 60 px wider than the card below 380 px wide. Checked under the live dashboard CSP in the Appearance preview's sandboxed frame: the phone layout at the 380 px preview width, the desktop layout at the wide width, the logo 48 x 48 in both, and no CSP messages.",
+          files: ["lib/email/templates.ts"],
+        },
+        {
+          type: "added",
+          text: "Avatar picture for a contact photo: public/email-assets/dc-avatar-512.png. It is the same DC mark (lib/brand-mark.tsx) on the default header navy (#151F33), 512 x 512 px, with the letters at 80% scale so a circular crop never cuts them, written by scripts/export-email-logo.tsx. No email uses it, since an email can't set the inbox avatar. Emails > Appearance explains the difference between the email's logo and the inbox picture, links the picture, and notes the phone layout. docs/email-system.md has \"The picture beside the sender\": what Gmail, Apple Mail, Outlook and Yahoo show, and why this address has no photo. The BIMI steps are unchanged, including checking every sender before any DMARC change. DNS was read only and nothing changed.",
+          files: [
+            "public/email-assets/dc-avatar-512.png",
+            "scripts/export-email-logo.tsx",
+            "lib/email/appearance.ts",
+            "app/admin/(protected)/emails/appearance/EmailAppearanceForm.tsx",
+            "docs/email-system.md",
+          ],
+        },
+        {
+          type: "added",
+          text: "Tests:\n- every email's fluid card and Outlook fallback width;\n- the fixed logo cell at 32, 48 and 64 px;\n- an image that can only shrink evenly (no fixed CSS height);\n- \"|\" joined to the label;\n- the layout classes;\n- a wide uploaded logo without a fixed cell;\n- the phone styles only inside the 480 px query, one class per rule;\n- one <style>, in <head>;\n- the avatar file (512 px PNG, checksum), linked from no email.",
+          files: ["tests/unit/email-logo.test.ts", "tests/unit/email-appearance.test.ts", "tests/unit/reports.test.ts"],
+        },
+      ],
+    },
+  },
+  {
     version: "v1.32.0",
     date: "2026-12-24",
     title: "A more reliable email logo, the recovery notice in the house style, and a confirmation before signing out",

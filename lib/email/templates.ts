@@ -83,26 +83,44 @@ function displayHost(url: string): string {
 }
 
 /**
+ * A logo up to this wide (at its chosen size) is an icon, like the DC
+ * mark: on the left its cell has a fixed width, so a narrow screen can't
+ * squeeze it. A wider uploaded logo may shrink there instead, keeping its
+ * shape, and goes above the name on phones (RESPONSIVE_STYLE).
+ */
+const ICON_LOGO_MAX_WIDTH = 96;
+
+/**
  * The header band's cell: the logo (unless it's turned off) and the name
  * with its label, e.g. "Dipak Chatterjee | Complaint received". The logo
  * sits at the left beside the name, or centred above it. The name always
  * shows, except beside an uploaded logo the administrator says already
- * contains it. The <img> has a fixed width and height and alt text ("DC"
- * for the site's DC icon, else the name), so an email app that blocks
- * images keeps the same layout and still shows who it is from.
+ * contains it.
+ *
+ * The <img> keeps its shape at any width: width and height attributes
+ * (Outlook, and the space an app keeps while images are hidden), a CSS
+ * width with max-width:100% and height:auto, so if it ever has to shrink
+ * it shrinks evenly instead of being squeezed sideways. Its alt text ("DC"
+ * for the site's DC icon, else the name) and the name written beside it
+ * keep the header readable when images are blocked.
+ *
+ * On a narrow screen the name and label wrap: "|" stays with the label's
+ * first word (a no-break space), and on phones that read RESPONSIVE_STYLE
+ * the label takes its own line without the "|".
  */
 export function headerCellHtml(opts: { brandName: string; tagline: string; look: ResolvedLook; padding?: string }): string {
   const { appearance, palette, logo } = opts.look;
   const showName = !logo || logo.source === "site" || appearance.showBrandName;
   const centred = logo !== null && appearance.logoAlign === "center";
   const name = showName ? `${escapeHtml(opts.brandName)} ` : "";
-  const label = `<span style="color:${palette.label};font-weight:600;">${showName ? "| " : ""}${escapeHtml(opts.tagline)}</span>`;
+  const separator = showName ? `<span class="em-sep">|&nbsp;</span>` : "";
+  const label = `<span class="em-label" style="color:${palette.label};font-weight:600;">${separator}${escapeHtml(opts.tagline)}</span>`;
   const text = `<p style="margin:0;font-size:18px;line-height:1.3;color:${palette.onHeader};font-weight:700;${centred ? "text-align:center;" : ""}">
                   ${name}${label}
                 </p>`;
   const cellStyle = `background-color:${palette.header};padding:${opts.padding ?? "22px 32px"};`;
   if (!logo) {
-    return `<td style="${cellStyle}">
+    return `<td class="em-header" style="${cellStyle}">
                 ${text}
               </td>`;
   }
@@ -110,21 +128,26 @@ export function headerCellHtml(opts: { brandName: string; tagline: string; look:
   const alt = logo.source === "site" ? SITE_LOGO_ALT : opts.brandName;
   const img = `<img src="${escapeHtml(logo.url)}" width="${size.width}" height="${size.height}" alt="${escapeHtml(
     alt
-  )}" style="display:block;border:0;outline:none;text-decoration:none;width:${size.width}px;height:${size.height}px;max-width:100%;color:${
+  )}" style="display:block;border:0;outline:none;text-decoration:none;width:${size.width}px;max-width:100%;height:auto;color:${
     palette.onHeader
   };font-size:16px;font-weight:700;${centred ? "margin:0 auto;" : ""}" />`;
   if (centred) {
-    return `<td align="center" style="${cellStyle}text-align:center;">
+    return `<td class="em-header" align="center" style="${cellStyle}text-align:center;">
                 <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:0 auto;"><tr>
                   <td align="center" style="padding-bottom:10px;">${img}</td>
                 </tr></table>
                 ${text}
               </td>`;
   }
-  return `<td style="${cellStyle}">
+  const logoCell =
+    size.width <= ICON_LOGO_MAX_WIDTH
+      ? `<td class="em-logo" width="${size.width}" style="width:${size.width}px;vertical-align:middle;padding-right:14px;">${img}</td>`
+      : `<td class="em-stack em-stack-logo" style="vertical-align:middle;padding-right:14px;">${img}</td>`;
+  const textCell = `<td${size.width <= ICON_LOGO_MAX_WIDTH ? "" : ` class="em-stack"`} style="vertical-align:middle;">${text}</td>`;
+  return `<td class="em-header" style="${cellStyle}">
                 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-                  <td style="vertical-align:middle;padding-right:14px;">${img}</td>
-                  <td style="vertical-align:middle;">${text}</td>
+                  ${logoCell}
+                  ${textCell}
                 </tr></table>
               </td>`;
 }
@@ -179,6 +202,87 @@ function referenceBox(reference: string, palette: EmailPalette): string {
 </td></tr></table>`;
 }
 
+/** The card's width on a wide screen: 560 px, or 480 px for the login code. */
+export const EMAIL_CARD_WIDTH = 560;
+
+/**
+ * Phones only, and optional: email apps that read a <style> block (Gmail
+ * with a Google account, Apple Mail, Outlook's apps, Samsung Email…) get
+ * tighter spacing, the header's label on its own line, a wide uploaded
+ * logo above the name, and a table that fits. Apps that ignore it still
+ * get a card that fits the screen and a logo that keeps its shape, from
+ * the inline styles alone. Wider screens never match, so the desktop
+ * layout is unchanged.
+ */
+export const RESPONSIVE_STYLE = `<style>
+      @media only screen and (max-width:480px) {
+        .em-outer { padding:16px 8px !important; }
+        .em-header { padding:18px 20px !important; }
+        .em-body { padding:24px 20px !important; }
+        .em-footer { padding:14px 20px 20px !important; }
+        .em-logo { padding-right:12px !important; }
+        .em-sep { display:none !important; }
+        .em-label { display:block !important; }
+        .em-stack { display:block !important; width:auto !important; padding-right:0 !important; }
+        .em-stack-logo { padding-bottom:10px !important; }
+        .em-cell { padding:8px 4px !important; letter-spacing:0 !important; }
+      }
+    </style>`;
+
+/**
+ * The page every email shares: a grey background, and a white card of at
+ * most `width` px (EMAIL_CARD_WIDTH) holding the header band, the body and
+ * the footer. The card is fluid, width 100% with a max-width, so it fits a
+ * phone's screen without the email app having to squeeze it; Outlook for
+ * Windows, which ignores max-width, gets a fixed-width table around it
+ * instead (the [if mso] comments, which other apps ignore).
+ */
+export function emailDocument(opts: {
+  title: string;
+  /** The header band's <td> (headerCellHtml). */
+  headerHtml: string;
+  bodyHtml: string;
+  /** Everything inside the footer cell. */
+  footerHtml: string;
+  width?: number;
+}): string {
+  const width = opts.width ?? EMAIL_CARD_WIDTH;
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${escapeHtml(opts.title)}</title>
+    ${RESPONSIVE_STYLE}
+  </head>
+  <body style="margin:0;padding:0;background-color:#f4f4f5;font-family:${FONT};">
+    <table role="presentation" class="em-outer" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f5;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <!--[if mso]><table role="presentation" width="${width}" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:${width}px;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
+            <tr>
+              ${opts.headerHtml}
+            </tr>
+            <tr>
+              <td class="em-body" style="padding:32px;">
+                ${opts.bodyHtml}
+              </td>
+            </tr>
+            <tr>
+              <td class="em-footer" style="padding:16px 32px 24px;border-top:1px solid #e5e7eb;">
+                ${opts.footerHtml}
+              </td>
+            </tr>
+          </table>
+          <!--[if mso]></td></tr></table><![endif]-->
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
 function layout(opts: {
   brandName: string;
   tagline: string;
@@ -189,37 +293,12 @@ function layout(opts: {
   look: ResolvedLook;
 }): string {
   const shared = sharedFooterHtml(opts.look);
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${escapeHtml(opts.title)}</title>
-  </head>
-  <body style="margin:0;padding:0;background-color:#f4f4f5;font-family:${FONT};">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f5;padding:32px 16px;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="width:560px;max-width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
-            <tr>
-              ${headerCellHtml({ brandName: opts.brandName, tagline: opts.tagline, look: opts.look })}
-            </tr>
-            <tr>
-              <td style="padding:32px;">
-                ${opts.bodyHtml}
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:16px 32px 24px;border-top:1px solid #e5e7eb;">
-                <p style="margin:0;font-size:11px;line-height:1.6;color:#9ca3af;">${opts.footerHtml}</p>${shared ? `\n                ${shared}` : ""}
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
+  return emailDocument({
+    title: opts.title,
+    headerHtml: headerCellHtml({ brandName: opts.brandName, tagline: opts.tagline, look: opts.look }),
+    bodyHtml: opts.bodyHtml,
+    footerHtml: `<p style="margin:0;font-size:11px;line-height:1.6;color:#9ca3af;">${opts.footerHtml}</p>${shared ? `\n                ${shared}` : ""}`,
+  });
 }
 
 export type OfficeContact = { email: string | null; address: string | null };
@@ -396,10 +475,10 @@ export function renderReminder(
     .map((item) => {
       const when = formatInZone(item.submittedAt.getTime(), opts.timeZone);
       return `<tr>
-<td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-family:'Courier New',Courier,monospace;font-size:14px;font-weight:700;color:${palette.ink};white-space:nowrap;">
+<td class="em-cell" style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-family:'Courier New',Courier,monospace;font-size:14px;font-weight:700;color:${palette.ink};white-space:nowrap;">
 <a href="${escapeHtml(item.adminUrl)}" style="color:${palette.ink};">${escapeHtml(item.reference)}</a></td>
-<td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${TEXT};">${escapeHtml(when)}</td>
-<td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${MUTED};white-space:nowrap;">${escapeHtml(ageLabel(item.submittedAt, opts.now))}</td>
+<td class="em-cell" style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${TEXT};">${escapeHtml(when)}</td>
+<td class="em-cell" style="padding:10px 8px;border-bottom:1px solid #e5e7eb;font-size:13px;color:${MUTED};white-space:nowrap;">${escapeHtml(ageLabel(item.submittedAt, opts.now))}</td>
 </tr>`;
     })
     .join("\n");
@@ -419,9 +498,9 @@ export function renderReminder(
             } not been marked resolved and ${total === 1 ? "has" : "have"} not expired.`
           ),
           `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-collapse:collapse;">
-<tr><th align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Reference</th>
-<th align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Submitted</th>
-<th align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Age</th></tr>
+<tr><th class="em-cell" align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Reference</th>
+<th class="em-cell" align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Submitted</th>
+<th class="em-cell" align="left" style="padding:6px 8px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:${MUTED};">Age</th></tr>
 ${rowsHtml}
 </table>`,
           more > 0 ? smallText(`…and ${more} more in the dashboard.`) : "",

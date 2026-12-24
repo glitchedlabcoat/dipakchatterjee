@@ -8,6 +8,68 @@ rewritten.
 
 --------------------
 
+[v1.33.0] - 2026-12-24
+
+Every email now fits a phone screen. The DC logo keeps its shape, and the
+header and spacing tighten on small screens. Desktop is unchanged. No
+migration, no environment variable, no DNS change. Brevo delivery, the
+sender, authentication and webhooks are unchanged.
+
+Why the logo looked squeezed on phones (reproduced in headless Chromium):
+- The card was a fixed width="560" (480 for the login code), which Gmail's
+  Android app fits to the screen.
+- The logo cell had no width of its own, and the <img> had a fixed CSS
+  height:48px with max-width:100%.
+- When the name wrapped, the logo cell got under 48 px: 39.5 x 48 at
+  384 px in the login code, 21 x 48 in the receipt at 320 px.
+
+Why the picture beside the sender is a letter: the reader's email app
+chooses it, never the email's HTML. mail@janatardipak.com has none of the
+sources Gmail uses:
+- no BIMI (DMARC p=none, no record, no certificate);
+- no Google Account (no Workspace, no MX at the root);
+- no contact photo.
+
+* Fixed: the shared email page, emailDocument() in lib/email/templates.ts,
+  is now used by every email, including the login code.
+  - The card is fluid: width:100%, max-width 560 px (480 px for the login
+    code). Outlook for Windows keeps the fixed width through an [if mso]
+    table.
+  - The logo cell has a fixed width for logos up to 96 px wide.
+  - The image uses width:...px;max-width:100%;height:auto plus the width
+    and height attributes, so it only ever shrinks evenly.
+  - "|" is joined to the label by a no-break space.
+  Measured with all 7 emails x 5 Appearance settings at 320-1280 px: no
+  distorted logo, no overflow (before: 148 of 210 measurements failed).
+  Desktop (800/1280 px) is pixel-identical for the DC icon, apart from
+  sub-pixel anti-aliasing on two letters.
+* Added: phone styles, as an optional extra: one <style> in <head>, inside
+  @media only screen and (max-width:480px).
+  - What they change: tighter padding, the label on its own line without
+    "|", a wide uploaded logo above the name, tighter reminder-table cells.
+  - Apps that strip them still get the fluid card and an undistorted logo.
+    There, the reminder's table can be about 60 px too wide below 380 px.
+  - The Appearance preview's phone width shows the phone layout, checked
+    under the live dashboard CSP.
+* Added: public/email-assets/dc-avatar-512.png.
+  - The same DC mark on the header navy, 512 x 512, circle-safe.
+  - For the owner to set as a Google Contacts photo for the sender. No
+    email uses it.
+  - Emails > Appearance and docs/email-system.md ("The picture beside the
+    sender") explain the inbox avatar.
+  - DNS was read only.
+* Added: tests:
+  - the fluid card and Outlook width;
+  - the fixed logo cell;
+  - an image that can't be squeezed;
+  - "|" joined to the label;
+  - a wide uploaded logo;
+  - the phone styles only inside the query;
+  - one <style> in <head>;
+  - the avatar file, linked from no email.
+
+--------------------
+
 [v1.32.0] - 2026-12-24
 
 The email logo is now a plain, cacheable file at a new address, and the

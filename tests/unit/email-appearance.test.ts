@@ -89,7 +89,7 @@ test("turned off, the header is the original one: no logo, just the name and lab
 
 test("centred: the logo sits above the name, both centred, in email-safe markup", () => {
   const centred = receipt({ ...DEFAULT_EMAIL_APPEARANCE, logoAlign: "center", logoSize: "large" });
-  assert.ok(centred.html.includes('<td align="center" style="background-color:#151F33;padding:22px 32px;text-align:center;">'));
+  assert.ok(centred.html.includes('<td class="em-header" align="center" style="background-color:#151F33;padding:22px 32px;text-align:center;">'));
   assert.ok(centred.html.includes('<table role="presentation" align="center"'));
   assert.ok(centred.html.includes(`<img src="${DC_ICON}" width="64" height="64" alt="DC"`), "large = 64 px");
   assert.ok(centred.html.includes("margin:0 auto;"));
