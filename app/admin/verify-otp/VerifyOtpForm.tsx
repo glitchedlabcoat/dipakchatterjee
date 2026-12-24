@@ -10,13 +10,21 @@
 // repeats the same code while it's valid, so any email that arrives
 // works. If no email can be delivered, an owner-issued recovery code
 // completes the step instead (lib/admin-recovery-code.ts).
+//
+// The code goes into six digit boxes (components/admin/OtpCodeInput.tsx):
+// one labelled input under the boxes, so screen readers, paste and
+// one-time-code autofill see a single field. Hints about what was typed
+// and the server's answers share one message area, linked to the field
+// and announced; after a refused code the field is focused again with
+// the code selected, ready to retype.
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, Loader2, CircleAlert, KeyRound } from "lucide-react";
 import { requestLoginOtp, verifyLoginOtp, verifyRecoveryCode } from "@/app/admin/login/actions";
 import type { LoginCodeView } from "@/lib/otp-login";
+import OtpCodeInput from "@/components/admin/OtpCodeInput";
 import { LOGIN_CODE_NOTICE_KEY, readLoginCodeNotice } from "@/lib/login-code-notice";
 
 const NEW_CODE_COOLDOWN_SECONDS = 30;
@@ -36,6 +44,10 @@ export default function VerifyOtpForm({
 }) {
   const [view, setView] = useState<LoginCodeView>(initialView);
   const [code, setCode] = useState("");
+  // A hint about what was typed (OtpCodeInput), and whether the server refused the last code.
+  const [hint, setHint] = useState<string | null>(null);
+  const [codeRejected, setCodeRejected] = useState(false);
+  const otpRef = useRef<HTMLInputElement>(null);
   const [recovery, setRecovery] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,12 +85,17 @@ export default function VerifyOtpForm({
     e.preventDefault();
     setError(null);
     setInfo(null);
+    setHint(null);
     setLoading(true);
     try {
       const result = await verifyLoginOtp(code);
       if (!result.ok) {
         setError(result.message);
+        setCodeRejected(true);
         setLoading(false);
+        // Back to the field, code selected, so typing replaces it.
+        otpRef.current?.focus();
+        otpRef.current?.select();
         return;
       }
       goToDashboard();
@@ -168,7 +185,7 @@ export default function VerifyOtpForm({
               <ShieldCheck className="w-5 h-5 text-saffron-600 shrink-0" />
               <p className="text-sm font-semibold">Enter your verification code</p>
             </div>
-            <p className="text-xs text-ink-400 -mt-3">
+            <p id="otp-help" className="text-xs text-ink-400 -mt-3">
               {view.code ? (
                 <>
                   A 6-digit code was sent to {where}
@@ -186,25 +203,23 @@ export default function VerifyOtpForm({
               <label htmlFor="otp" className="sr-only">
                 6-digit code
               </label>
-              <input
+              <OtpCodeInput
                 id="otp"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                autoFocus
+                ref={otpRef}
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="000000"
-                className="w-full rounded-md border border-line bg-white px-4 py-3 text-center text-2xl tracking-[0.5em] text-ink focus:border-saffron focus:outline-none"
+                onChange={(next) => {
+                  setCode(next);
+                  setCodeRejected(false);
+                }}
+                invalid={codeRejected || Boolean(hint)}
+                describedBy="otp-help otp-message"
+                onHint={setHint}
               />
             </div>
 
-            {error && (
-              <p className="text-sm text-rust" role="alert">
-                {error}
+            {(hint || error) && (
+              <p id="otp-message" className="text-sm text-rust" role="alert">
+                {hint ?? error}
               </p>
             )}
             {info && (
@@ -283,6 +298,7 @@ export default function VerifyOtpForm({
               setUseRecovery((v) => !v);
               setError(null);
               setInfo(null);
+              setHint(null);
             }}
             className="hover:text-navy-900 underline"
           >
