@@ -5,6 +5,58 @@ Entries from [v1.9.0] onward use Keep a Changelog-style subheadings
 "Summary of What Changed" / "Files Edited" format rather than being
 retroactively rewritten.
 
+## [v1.32.0] - 2026-12-24
+
+The email logo is now a plain, cacheable file at a new address, and the recovery-code notice uses the shared email design. The dashboard asks before signing out. The BIMI check is documented. No migration, no environment variable, and no DNS change. Brevo delivery, the sender, authentication and webhooks are unchanged.
+
+**Why the email logo could look broken.** It couldn't be reproduced. On 24 Dec, `https://janatardipak.com/email-logo.png` answered:
+- HTTP 200, `image/png`, in 0.1–0.3 s, without cookies;
+- for GET and HEAD, and for the user agents of Gmail's image proxy, Outlook and Yahoo;
+- with a 192×192 RGBA PNG of 3,494 bytes, byte-identical to the build.
+
+`www` and `http` redirect to it, and there is no AAAA record. Each email has one absolute https `<img>` with width, height and alt. Render keeps no request logs on this plan, and its app logs show no logo error. The likely causes that remain:
+1. **The reader's app hides remote images.** Outlook does this for new senders, Gmail when set to "Ask before displaying external images", and Thunderbird. The image area then shows a broken-picture box with "DC".
+2. **A cached failure.** An image proxy may have stored a failed fetch of that address.
+3. **How the logo was served.** It was an unusual image response: a route through `proxy.ts`, sent in chunks with no Content-Length, `max-age=0, must-revalidate`, `Vary` on Next's router headers, and a CSP header.
+
+Separately, the v1.31.0 recovery notice had no logo and ignored Appearance.
+
+### Fixed
+
+- **Email logo as a static file** at a new address, `/email-assets/dc-logo-192.png` (`public/email-assets/dc-logo-192.png`, `lib/email/appearance.ts` `SITE_LOGO_PATH`):
+  - **Same image:** byte-identical to the image used since v1.30.0.
+  - **Source:** the tab icon's drawing, `lib/brand-mark.tsx`. `app/icon.tsx` renders it as 32/48 px PNGs, and `favicon.ico` holds those two PNGs; ICO isn't an email format.
+  - **Target:** PNG, 8-bit RGBA, 192×192, 3.5 KB, written by `scripts/export-email-logo.tsx` (`npm run email:logo`, with `--check`).
+  - **Served:** as a plain file, with Content-Length and `Cache-Control: public, max-age=86400` (`next.config.ts`), and outside `proxy.ts`.
+  - **Old address:** `/email-logo.png` (`app/email-logo.png/route.tsx`) still serves the same image for older emails.
+- **Recovery-code notice** (`lib/email/templates.ts` `renderRecoveryNotice`, `lib/notify/email.ts`): the shared header, logo, colours and footer, following Appearance. It names only the time.
+
+### Changed
+
+- **Emails > Appearance** (`EmailAppearanceForm.tsx`): previews all seven emails, and adds three steps for changing the logo and a note on apps that hide pictures.
+- **BIMI** (`docs/email-system.md`). DNS was read only and nothing was changed.
+  - **Brevo is aligned:** DKIM `brevo1`/`brevo2`, and return path `mail.` with SPF `include:spf.brevo.com`.
+  - **Previous provider:** Resend's records are still published (`resend._domainkey`, and SPF and MX on `send.`).
+  - **Domain root:** no SPF and no MX. DMARC is `p=none`, with reports going to Brevo.
+  - **Not eligible:** BIMI needs DMARC enforcement, an SVG Tiny PS logo and, for Gmail, a VMC or CMC.
+  - **Owner's steps and exact records** are in the docs. Display is never guaranteed.
+
+### Added
+
+- **Sign-out confirmation** (`components/admin/SignOutButton.tsx`, `lib/admin-sign-out.ts`, `AdminSidebar.tsx`, `app/admin/(protected)/layout.tsx`):
+  - **The dialog:** a native modal `<dialog>` with `role="alertdialog"`, titled "Sign out of the admin dashboard?".
+  - **2FA on:** says signing back in needs the password and an emailed one-time code, or an owner-issued recovery code.
+  - **2FA off:** the email address and password.
+  - **Staying signed in:** "Stay signed in" is focused by default. It, Escape and a backdrop click all leave the session unchanged.
+  - **Signing out:** "Sign out" runs the existing `logoutAdmin()`, disarms the tab-close warning and goes to `/admin/login`. A failure keeps the dialog open with a message.
+  - **Unchanged:** expiry, the inactivity sign-out and the browser's tab-close warning.
+- **Tests** (`tests/unit/email-logo.test.ts`, `tests/unit/admin-sign-out.test.ts`, `otp-brevo`, `email-appearance`, `reports`):
+  - the logo file, and all seven emails with the logo on, off, small, large and centred;
+  - the proxy matcher and the cache header;
+  - the recovery notice through Brevo, and the sign-out copy and state rules.
+
+  A headless Chromium run of the real dialog passed 19 checks.
+
 ## [v1.31.0] - 2026-12-24
 
 Admin sign-in after the 24 Dec 2026 lockout: login-code failures are explained instead of hidden, "Send the code again" repeats the same code, a Brevo blip is retried once, every send is recorded, and the owner can issue a one-time recovery code. 2FA stays on, and Brevo remains the only email provider. **One additive migration** (`20261224000000_admin_login_resilience.sql`), **applied to the live database on 2026-12-24 at 10:52 IST**; without it, the code falls back safely. No new environment variable.

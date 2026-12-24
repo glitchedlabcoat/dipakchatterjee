@@ -50,6 +50,7 @@ import {
   renderComplaintReceipt,
   renderOfficeNotification,
   renderPlainMessage,
+  renderRecoveryNotice,
   renderReminder,
   renderTestEmail,
   type OfficeContact,
@@ -63,7 +64,7 @@ const LOGO_TYPE_EXTENSIONS: Record<string, string> = { "image/png": "png", "imag
 const SIZE_LABELS: Record<LogoSize, string> = { small: "Small", medium: "Medium", large: "Large" };
 const ALIGN_LABELS: Record<LogoAlign, string> = { left: "Left, beside the name", center: "Centred, above the name" };
 
-type PreviewKind = "receipt" | "notification" | "reminder" | "message" | "test" | "login";
+type PreviewKind = "receipt" | "notification" | "reminder" | "message" | "test" | "login" | "recovery";
 
 const PREVIEWS: { id: PreviewKind; label: string }[] = [
   { id: "receipt", label: "Complaint receipt (to the citizen)" },
@@ -72,6 +73,7 @@ const PREVIEWS: { id: PreviewKind; label: string }[] = [
   { id: "message", label: "Message or reply from Emails" },
   { id: "test", label: "Test email" },
   { id: "login", label: "Admin login code" },
+  { id: "recovery", label: "Recovery code used (to the admin)" },
 ];
 
 // Fixed sample values, so the server and browser render the same preview.
@@ -177,6 +179,8 @@ function renderPreview(
         text: buildOtpEmailText(SAMPLE_CODE, timestamp, look),
       };
     }
+    case "recovery":
+      return renderRecoveryNotice({ brandName: OTP_BRAND_NAME, usedAt: "Dec 23, 2026, 10:00 AM IST", ...look });
   }
 }
 
@@ -413,7 +417,7 @@ export default function EmailAppearanceForm({
             <li>
               These settings change how <strong>every email the website sends</strong> looks: complaint receipts to
               citizens, new-complaint notifications and reminders to the office, messages and replies sent from Emails,
-              test emails, and admin login codes.
+              test emails, admin login codes, and the notice an admin gets when a recovery code is used.
             </li>
             <li>
               Only the look changes. What each email says, who it goes to, the sender, and how it is sent (through Brevo)
@@ -430,6 +434,19 @@ export default function EmailAppearanceForm({
             </li>
             <li>The preview uses sample content and updates as you change things.</li>
           </ul>
+          <p className="font-semibold text-navy-900 mt-4 mb-2">To change the logo</p>
+          <ol className="list-decimal pl-5 space-y-1.5">
+            <li>Tick or untick &ldquo;Show a logo in emails&rdquo;, then pick a size and a position.</li>
+            <li>Check the preview on the right; the list above it switches between the seven kinds of email.</li>
+            <li>
+              Press <strong>Save</strong>. To see it in a real inbox, send yourself a test email from Email settings.
+            </li>
+          </ol>
+          <p className="text-xs text-ink-400 mt-3">
+            Some email apps hide pictures until you allow them (Outlook, or Gmail set to &ldquo;Ask before displaying
+            external images&rdquo;). Until then the header keeps the logo&apos;s space with &ldquo;{SITE_LOGO_ALT}&rdquo;
+            in it, and the name is still written beside it, so the email still says who it&apos;s from.
+          </p>
         </div>
 
         <div className="bg-white border border-line rounded-xl p-6 md:p-8 space-y-5">

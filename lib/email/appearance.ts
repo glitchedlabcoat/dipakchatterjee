@@ -50,11 +50,20 @@ export const EMAIL_LOGO_KEY_PREFIX = `site-media/${EMAIL_LOGO_FOLDER}/`;
 export const FOOTER_TEXT_MAX = 300;
 
 /**
- * The site's DC icon for emails: app/email-logo.png/route.tsx renders the
- * same mark as the browser-tab icon (lib/brand-mark.tsx) as a square PNG,
- * large enough to stay sharp at the "large" size on high-density screens.
+ * The site's DC icon for emails: a plain PNG file in public/, the same
+ * mark as the browser-tab icon (lib/brand-mark.tsx, rendered by
+ * scripts/export-email-logo.tsx), large enough to stay sharp at the
+ * "large" size on high-density screens. A static file, not a route: it is
+ * served with a Content-Length and a day of caching, outside proxy.ts, the
+ * same way on every request, which is what the image proxies of Gmail,
+ * Outlook and the rest handle best. Email apps keep images by address, so
+ * a changed image needs a new file name.
+ *
+ * Emails sent before v1.32.0 point at /email-logo.png
+ * (app/email-logo.png/route.tsx), which still serves the same image.
  */
-export const SITE_LOGO_PATH = "/email-logo.png";
+export const SITE_LOGO_FILE = "email-assets/dc-logo-192.png";
+export const SITE_LOGO_PATH = `/${SITE_LOGO_FILE}`;
 export const SITE_LOGO_PIXELS = 192;
 /** The icon is the letters "DC", so that is its text alternative; the name is always shown beside it. */
 export const SITE_LOGO_ALT = "DC";

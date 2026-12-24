@@ -25,7 +25,7 @@ import { getDefaultSender } from "@/lib/email/config";
 import { getSender, PROVIDER_NAME, redactEmails, type SendResult } from "@/lib/email/transport";
 import { appearanceFromRow, DEFAULT_EMAIL_APPEARANCE, type EmailAppearance } from "@/lib/email/appearance";
 import { buildOtpEmailHtml, buildOtpEmailText, OTP_BRAND_NAME } from "@/lib/email/otp-template";
-import { escapeHtml } from "@/lib/email/templates";
+import { renderRecoveryNotice } from "@/lib/email/templates";
 import { isWorthRetrying } from "@/lib/login-code-failure";
 import { SITE_URL } from "@/lib/site-url";
 import { createServiceClient } from "@/utils/supabase/admin";
@@ -148,26 +148,27 @@ export async function sendOtpEmail(toEmail: string, code: string, expiresAt?: Da
 /**
  * Tells an admin that a recovery code was just used to sign in to their
  * account. Best effort (Brevo may be the reason a recovery code was
- * needed): the audit trail in admin_login_events is the record.
+ * needed): the audit trail in admin_login_events is the record. Same
+ * header, logo and footer as every other email (Admin > Emails >
+ * Appearance).
  */
 export async function sendRecoveryUsedNotice(toEmail: string, when: Date): Promise<EmailResult> {
   const send = getSender();
   const sender = getDefaultSender();
   if (!send || !sender) return { sent: false, skipped: true };
-  const at = formatTimestamp(when);
-  const lines = [
-    `A one-time recovery code was used to sign in to your ${BRAND_NAME} admin dashboard account on ${at}, instead of an emailed login code.`,
-    "If this was you, there is nothing to do. If it wasn't, change your password now and tell the site owner.",
-  ];
+  const rendered = renderRecoveryNotice({
+    brandName: BRAND_NAME,
+    usedAt: formatTimestamp(when),
+    appearance: await loadAppearance(),
+    siteUrl: SITE_URL,
+  });
   const result = await send(
     {
       from: formatMailbox(sender.name || BRAND_NAME, sender.address),
       to: [toEmail],
-      subject: `A recovery code was used to sign in to the ${BRAND_NAME} admin dashboard`,
-      html: `<!doctype html><html lang="en"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937;">${lines
-        .map((line) => `<p style="font-size:15px;line-height:1.6;">${escapeHtml(line)}</p>`)
-        .join("")}</body></html>`,
-      text: lines.join("\n\n"),
+      subject: rendered.subject,
+      html: rendered.html,
+      text: rendered.text,
       tags: [{ name: "kind", value: "security_notice" }],
     },
     { timeoutMs: OTP_SEND_TIMEOUT_MS }

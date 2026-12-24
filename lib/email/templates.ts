@@ -494,6 +494,31 @@ export function renderPlainMessage(opts: { brandName: string; subject: string; b
   };
 }
 
+/**
+ * Tells an admin that a one-time recovery code was used to sign in to
+ * their account (lib/notify/email.ts sendRecoveryUsedNotice). It names
+ * the time only: never the code, the address or anything else about the
+ * sign-in.
+ */
+export function renderRecoveryNotice(opts: { brandName: string; usedAt: string } & EmailLook): RenderedEmail {
+  const look = resolveLook(opts);
+  const subject = cleanSubject(`A recovery code was used to sign in to the ${opts.brandName} admin dashboard`);
+  const used = `A one-time recovery code was used to sign in to your ${opts.brandName} admin dashboard account on ${opts.usedAt}, instead of an emailed login code.`;
+  const action = "If this was you, there is nothing to do. If it wasn't, change your password now and tell the site owner.";
+  return {
+    subject,
+    html: layout({
+      brandName: opts.brandName,
+      tagline: "Security notice",
+      title: subject,
+      bodyHtml: [paragraph(escapeHtml(used)), paragraph(escapeHtml(action))].join("\n"),
+      footerHtml: `This is an automated security notice from the ${escapeHtml(opts.brandName)} admin dashboard. Please don&rsquo;t reply to it.`,
+      look,
+    }),
+    text: withTextFooter([used, "", action].join("\n"), look),
+  };
+}
+
 export function renderTestEmail(
   opts: {
     brandName: string;

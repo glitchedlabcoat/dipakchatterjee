@@ -1,13 +1,13 @@
 // app/email-logo.png/route.tsx
 //
 // The site's "DC" icon (the browser-tab icon, app/icon.tsx) as a 192 px
-// PNG for the header of every email the site sends
-// (lib/email/appearance.ts SITE_LOGO_PATH). Same drawing
-// (lib/brand-mark.tsx), just larger: emails show it at up to 64 px, so
-// this stays sharp on high-density screens.
+// PNG, at the address emails sent before v1.32.0 use for their header
+// logo. Kept so those emails keep showing it. Emails sent since then use
+// the static copy of the same image, public/email-assets/dc-logo-192.png
+// (lib/email/appearance.ts SITE_LOGO_PATH, written by
+// scripts/export-email-logo.tsx): byte for byte the same PNG.
 //
-// Prerendered at build time ("force-static"): a plain file for the image
-// proxies of Gmail, Outlook and the rest, with nothing per request.
+// Prerendered at build time ("force-static").
 
 import { ImageResponse } from "next/og";
 import { brandMark } from "@/lib/brand-mark";

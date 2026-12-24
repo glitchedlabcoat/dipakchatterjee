@@ -117,6 +117,7 @@ mockModule("@/utils/supabase/admin", { createServiceClient: () => ({ from }) });
 const { requestLoginOtp, verifyLoginOtp, verifyAdminRecoveryCode, getLoginCodeView } = await import("@/lib/otp-login");
 const { OTP_MAX_ATTEMPTS } = await import("@/lib/otp");
 const { generateRecoveryCode, hashRecoveryCode, normalizeRecoveryCode } = await import("@/lib/admin-recovery-code");
+const { sendRecoveryUsedNotice } = await import("@/lib/notify/email");
 
 type Sent = {
   url: string;
@@ -425,7 +426,7 @@ test("the login code email uses the saved email appearance, and the default look
   await quietly(() => requestLoginOtp("u13"));
   const plain = sent[0].body;
   assert.ok(plain.htmlContent.includes("#151F33"), "original navy header");
-  assert.ok(plain.htmlContent.includes('<img src="https://janatardipak.com/email-logo.png" width="48" height="48" alt="DC"'), "the site's DC icon");
+  assert.ok(plain.htmlContent.includes('<img src="https://janatardipak.com/email-assets/dc-logo-192.png" width="48" height="48" alt="DC"'), "the site's DC icon");
   assert.ok(plain.htmlContent.includes("Dipak Chatterjee <span"), "with the name beside it");
 
   reset("u14");
@@ -454,6 +455,34 @@ test("the login code email uses the saved email appearance, and the default look
   assert.ok(styled.textContent.includes(code), "the plain-text version still has the code");
   assert.ok(styled.textContent.endsWith("Office of Dipak Chatterjee"), "and the footer text");
   assert.ok(styled.textContent.includes("Never share it with"), "the safety notice stays");
+});
+
+test("the recovery-code notice has the same header and DC logo as every email, and follows the saved logo settings", async () => {
+  reset("u40");
+  const when = new Date("2026-12-24T05:22:00Z");
+  const result = await sendRecoveryUsedNotice(ADMIN_EMAIL, when);
+  assert.equal(result.sent, true);
+  const plain = sent[0].body;
+  assert.deepEqual(plain.to, [{ email: ADMIN_EMAIL }]);
+  assert.equal(plain.subject, "A recovery code was used to sign in to the Dipak Chatterjee admin dashboard");
+  assert.ok(plain.htmlContent.includes('<img src="https://janatardipak.com/email-assets/dc-logo-192.png" width="48" height="48" alt="DC"'));
+  assert.ok(plain.htmlContent.includes("Dipak Chatterjee <span"), "the name beside the logo");
+  assert.ok(plain.htmlContent.includes("Security notice"));
+  assert.ok(plain.htmlContent.includes("10:52 AM IST"), "when it happened");
+  assert.ok(plain.textContent.includes("If this was you, there is nothing to do."));
+  assert.ok(!plain.textContent.includes("dc-logo"), "no image address in the plain text");
+
+  reset("u41");
+  tables.email_settings = [{ id: "default", appearance_logo_enabled: false }];
+  await sendRecoveryUsedNotice(ADMIN_EMAIL, when);
+  assert.ok(!sent[0].body.htmlContent.includes("<img"), "logo turned off");
+
+  reset("u42");
+  tables.email_settings = [{ id: "default", appearance_logo_enabled: true, appearance_logo_align: "center", appearance_logo_size: "large" }];
+  await sendRecoveryUsedNotice(ADMIN_EMAIL, when);
+  const centred = sent[0].body.htmlContent;
+  assert.ok(centred.includes('<table role="presentation" align="center"'), "centred above the name");
+  assert.ok(centred.includes('width="64" height="64"'), "large");
 });
 
 test("the sign-in page's view: where the code went and until when, or why it wasn't sent; never the code", async () => {

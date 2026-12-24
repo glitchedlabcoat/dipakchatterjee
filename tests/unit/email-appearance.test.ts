@@ -47,7 +47,7 @@ const styled: Appearance = {
   showWebsiteLink: true,
 };
 const SITE = "https://janatardipak.com";
-const DC_ICON = `${SITE}/email-logo.png`;
+const DC_ICON = `${SITE}/email-assets/dc-logo-192.png`;
 const receipt = (appearance?: Appearance) =>
   renderComplaintReceipt({
     brandName: "Dipak Chatterjee",
@@ -71,7 +71,7 @@ test("by default every email has the site's DC icon at the left of the original 
   assert.ok(!before.html.includes('<table role="presentation" align="center"'), "at the left: no centred header table");
   assert.ok(!before.html.includes("text-align:center;\">"), "and the header cell is not centred");
   assert.ok(!before.text.includes("\n-- \n"));
-  assert.ok(!before.text.includes("email-logo"), "no logo in the plain-text version");
+  assert.ok(!before.text.includes("dc-logo"), "no logo in the plain-text version");
 
   const otp = buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST", { siteUrl: SITE });
   assert.equal(buildOtpEmailHtml("482913", "Dec 23, 2026, 10:00 AM IST", { appearance: { ...DEFAULT_EMAIL_APPEARANCE }, siteUrl: SITE }), otp);
@@ -94,7 +94,7 @@ test("centred: the logo sits above the name, both centred, in email-safe markup"
   assert.ok(centred.html.includes(`<img src="${DC_ICON}" width="64" height="64" alt="DC"`), "large = 64 px");
   assert.ok(centred.html.includes("margin:0 auto;"));
   assert.ok(centred.html.includes("text-align:center;\">"), "the name line is centred too");
-  assert.ok(centred.html.indexOf("email-logo.png") < centred.html.indexOf("Dipak Chatterjee <span"), "logo above the name");
+  assert.ok(centred.html.indexOf("dc-logo-192.png") < centred.html.indexOf("Dipak Chatterjee <span"), "logo above the name");
 });
 
 test("the DC icon always keeps the name beside it; only an uploaded logo can replace the name", () => {
@@ -103,13 +103,13 @@ test("the DC icon always keeps the name beside it; only an uploaded logo can rep
   const uploaded = receipt({ ...DEFAULT_EMAIL_APPEARANCE, logo: LOGO, showBrandName: false });
   assert.ok(!uploaded.html.includes("Dipak Chatterjee <span"));
   assert.ok(uploaded.html.includes('alt="Dipak Chatterjee"'));
-  assert.ok(!uploaded.html.includes("email-logo.png"), "the upload replaces the DC icon");
+  assert.ok(!uploaded.html.includes("dc-logo-192.png"), "the upload replaces the DC icon");
 });
 
 test("the DC icon's address: https only, from the site address", () => {
-  assert.equal(SITE_LOGO_PATH, "/email-logo.png");
-  assert.equal(siteLogoUrl("https://janatardipak.com"), "https://janatardipak.com/email-logo.png");
-  assert.equal(siteLogoUrl("https://janatardipak.com/"), "https://janatardipak.com/email-logo.png");
+  assert.equal(SITE_LOGO_PATH, "/email-assets/dc-logo-192.png");
+  assert.equal(siteLogoUrl("https://janatardipak.com"), "https://janatardipak.com/email-assets/dc-logo-192.png");
+  assert.equal(siteLogoUrl("https://janatardipak.com/"), "https://janatardipak.com/email-assets/dc-logo-192.png");
   assert.equal(siteLogoUrl("http://localhost:3000"), null, "emails only load https images");
   assert.equal(siteLogoUrl(undefined), null);
   assert.deepEqual(headerLogo({ logoEnabled: true, logo: null }, SITE), { url: DC_ICON, width: 192, height: 192, source: "site" });

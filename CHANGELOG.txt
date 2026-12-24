@@ -8,6 +8,85 @@ rewritten.
 
 --------------------
 
+[v1.32.0] - 2026-12-24
+
+The email logo is now a plain, cacheable file at a new address, and the
+recovery-code notice uses the shared email design. The dashboard asks
+before signing out. The BIMI check is documented. No migration, no
+environment variable, no DNS change. Brevo delivery, the sender,
+authentication and webhooks are unchanged.
+
+Why the logo could look broken: not reproduced. On 24 Dec the live
+/email-logo.png answered 200 image/png in 0.1-0.3 s without cookies, for
+GET and HEAD and for the user agents of Gmail's image proxy, Outlook and
+Yahoo. It was a 192x192 RGBA PNG of 3,494 bytes, the same bytes as the
+build. www and http redirect to it, and there is no AAAA record. Render
+keeps no request logs on this plan, and its app logs show no logo error.
+Likely causes that remain:
+- the reader's app hides remote images (Outlook for new senders, Gmail
+  on "Ask before displaying external images", Thunderbird);
+- an image proxy holding a failed fetch;
+- the unusual way the image was served: a route through proxy.ts, sent
+  in chunks with no Content-Length, max-age=0 with must-revalidate, Vary
+  on Next's router headers, and a CSP header.
+The v1.31.0 recovery notice also had no logo and ignored Appearance.
+
+* Fixed: the email logo is a static file at a new address,
+  /email-assets/dc-logo-192.png (public/email-assets/, SITE_LOGO_PATH in
+  lib/email/appearance.ts).
+  - Same image: byte-identical to the one used since v1.30.0.
+  - Source: lib/brand-mark.tsx, the tab icon's drawing. app/icon.tsx
+    renders it as 32/48 px PNGs, and favicon.ico holds those two PNGs;
+    ICO isn't an email format.
+  - Target: PNG, 8-bit RGBA, 192x192, 3.5 KB, written by
+    scripts/export-email-logo.tsx (npm run email:logo, with --check).
+  - Served: as a plain file, with Content-Length and Cache-Control
+    public, max-age=86400 (next.config.ts), outside proxy.ts.
+  - Old address: /email-logo.png still serves the same image for older
+    emails.
+* Fixed: the recovery-code notice uses the shared templates
+  (renderRecoveryNotice in lib/email/templates.ts, lib/notify/email.ts):
+  the same header, logo and footer, following Appearance. It names only
+  the time.
+* Changed: Emails > Appearance previews all seven emails, and adds steps
+  for changing the logo and a note on apps that hide pictures
+  (EmailAppearanceForm.tsx).
+* Changed: BIMI findings in docs/email-system.md (DNS read only, nothing
+  changed).
+  - Brevo is aligned: DKIM brevo1/brevo2; return path mail. with SPF
+    include:spf.brevo.com.
+  - Resend's old records are still published: resend._domainkey, and
+    SPF and MX on send.
+  - At the domain root: no SPF, no MX. DMARC is p=none.
+  - Not eligible: BIMI needs DMARC enforcement, an SVG Tiny PS logo and,
+    for Gmail, a VMC or CMC.
+  - The owner's steps and exact records are in the docs. Display is
+    never guaranteed.
+* Added: a sign-out confirmation (components/admin/SignOutButton.tsx,
+  lib/admin-sign-out.ts, AdminSidebar.tsx,
+  app/admin/(protected)/layout.tsx).
+  - The dialog: a native modal <dialog> (role alertdialog), titled "Sign
+    out of the admin dashboard?".
+  - 2FA on: says signing back in needs the password and an emailed
+    one-time code, or an owner-issued recovery code.
+  - 2FA off: the email address and password.
+  - Staying signed in: "Stay signed in" is focused by default. It,
+    Escape and a backdrop click leave the session unchanged.
+  - Signing out: "Sign out" runs the existing logoutAdmin(), disarms the
+    tab-close warning and goes to /admin/login. A failure keeps the
+    dialog open with a message.
+  - Unchanged: expiry, the inactivity sign-out and the browser's
+    tab-close warning.
+* Added: tests (email-logo, admin-sign-out, otp-brevo, email-appearance,
+  reports):
+  - the logo file, and all seven emails with the logo on, off, small,
+    large and centred;
+  - the proxy matcher and the cache header;
+  - the recovery notice through Brevo, and the sign-out rules.
+  A headless Chromium run of the real dialog passed 19 checks.
+
+--------------------
+
 [v1.31.0] - 2026-12-24
 
 Admin sign-in after the 24 Dec 2026 lockout: login-code failures are

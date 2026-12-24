@@ -61,10 +61,13 @@ export default function AdminSidebar({
   brandName,
   brandSubtitle,
   userLabel,
+  twoFactorRequired,
 }: {
   brandName: string;
   brandSubtitle: string;
   userLabel: string;
+  /** Whether signing in needs an emailed code (lib/feature-flags.ts), for the sign-out dialog's wording. */
+  twoFactorRequired: boolean;
 }) {
   const { isOpen, close } = useMobileSidebar();
   const { isPending, navigate } = useAdminNavPending();
@@ -212,7 +215,7 @@ export default function AdminSidebar({
 
           <div>
             <p className="px-3 text-xs text-paper-100/50 mb-2 truncate">{userLabel}</p>
-            <SignOutButton />
+            <SignOutButton twoFactorRequired={twoFactorRequired} />
           </div>
         </div>
       </aside>

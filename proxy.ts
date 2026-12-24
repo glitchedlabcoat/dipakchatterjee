@@ -191,10 +191,13 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+// email-assets/ holds the images emails load (public/email-assets, the
+// DC logo): plain files, fetched by email apps' image proxies, which need
+// neither a CSP nor the admin check, so they skip this entirely.
 export const config = {
   matcher: [
     {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|email-assets/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

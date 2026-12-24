@@ -12,6 +12,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getAuthedUser, getViewerProfile } from "@/lib/admin-auth";
+import { isAdmin2faRequired } from "@/lib/feature-flags";
 import SessionTimer from "@/components/admin/SessionTimer";
 import TabCloseGuard from "@/components/admin/TabCloseGuard";
 import AdminPresence from "@/components/admin/AdminPresence";
@@ -103,6 +104,7 @@ export default async function AdminProtectedLayout({
             brandName={brandName}
             brandSubtitle={brandSubtitle}
             userLabel={profile.full_name ?? user.email ?? "Unknown"}
+            twoFactorRequired={isAdmin2faRequired()}
           />
 
           <main className="w-full flex-1 min-w-0 bg-paper-100 h-full flex flex-col overflow-hidden">

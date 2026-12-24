@@ -11,6 +11,7 @@
     "update-types": "supabase gen types typescript --linked > types/database.types.ts",
     "migrate:r2": "tsx scripts/migrate-supabase-to-r2.ts",
     "admin:recovery-code": "tsx scripts/issue-admin-recovery-code.ts",
+    "email:logo": "tsx scripts/export-email-logo.tsx",
     "test": "node --experimental-test-module-mocks --import ./tests/unit/register-aliases.mjs --test tests/unit/*.test.ts"
   },
   "dependencies": {

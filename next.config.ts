@@ -65,6 +65,15 @@ const nextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      {
+        // Images that emails load (public/email-assets: the DC logo). A day
+        // of caching instead of public/'s default max-age=0, so email apps'
+        // image proxies can keep a copy. A changed image gets a new file
+        // name (scripts/export-email-logo.tsx), so this never serves a
+        // stale one for long.
+        source: "/email-assets/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
     ];
   },
 
